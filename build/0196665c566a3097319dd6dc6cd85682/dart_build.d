@@ -1,0 +1,1 @@
+ C:\\Users\\Erick\\Desktop\\class-bank\\build\\0196665c566a3097319dd6dc6cd85682\\dart_build_result.json:  C:\\Users\\Erick\\Desktop\\class-bank\\.dart_tool\\package_config.json C:\\Users\\Erick\\Desktop\\class-bank\\pubspec.yaml C:\\src\\flutter\\flutter\\bin\\cache\\dart-sdk\\version c:\\users\\erick\\desktop\\class-bank\\.dart_tool\\package_config.json
