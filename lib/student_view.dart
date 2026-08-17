@@ -13,6 +13,7 @@ class StudentView extends StatefulWidget {
     required this.onApplyForJob,
     required this.onBuyItem,
     required this.onRefresh,
+    required this.onChangePassword,
     required this.onLogout,
   });
 
@@ -35,6 +36,8 @@ class StudentView extends StatefulWidget {
   final Future<void> Function(dynamic item) onBuyItem;
 
   final Future<void> Function() onRefresh;
+
+  final Future<void> Function(String newPassword) onChangePassword;
 
   final VoidCallback onLogout;
 
@@ -113,6 +116,168 @@ class _StudentViewState extends State<StudentView> {
     }
 
     return result;
+  }
+
+  Future<void> showChangePasswordDialog() async {
+    if (working) {
+      return;
+    }
+
+    final TextEditingController passwordBox = TextEditingController();
+    final TextEditingController confirmBox = TextEditingController();
+
+    String? newPassword = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) {
+        String? localError;
+
+        return StatefulBuilder(
+          builder: (context, updateDialog) {
+            return AlertDialog(
+              title: const Text('Change Password'),
+              content: SizedBox(
+                width: 430,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    TextField(
+                      controller: passwordBox,
+                      obscureText: true,
+                      decoration: const InputDecoration(
+                        labelText: 'New password',
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: confirmBox,
+                      obscureText: true,
+                      decoration: const InputDecoration(
+                        labelText: 'Confirm new password',
+                      ),
+                    ),
+                    if (localError != null) ...[
+                      const SizedBox(height: 12),
+                      Text(
+                        localError!,
+                        style: TextStyle(
+                          color: Theme.of(context).colorScheme.error,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(dialogContext),
+                  child: const Text('Cancel'),
+                ),
+                ElevatedButton(
+                  onPressed: () {
+                    String password = passwordBox.text;
+                    String confirm = confirmBox.text;
+
+                    if (password.length < 8) {
+                      updateDialog(() {
+                        localError =
+                            'Password must be at least 8 characters long.';
+                      });
+                      return;
+                    }
+
+                    if (password != confirm) {
+                      updateDialog(() {
+                        localError = 'Passwords do not match.';
+                      });
+                      return;
+                    }
+
+                    Navigator.pop(dialogContext, password);
+                  },
+                  child: const Text('Change Password'),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+
+    passwordBox.dispose();
+    confirmBox.dispose();
+
+    if (newPassword == null) {
+      return;
+    }
+
+    setState(() => working = true);
+
+    try {
+      await widget.onChangePassword(newPassword);
+
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(const SnackBar(content: Text('Password changed.')));
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not change password: $e')),
+        );
+      }
+    } finally {
+      if (mounted) {
+        setState(() => working = false);
+      }
+    }
+  }
+
+  Widget applicationHistoryCard() {
+    List<dynamic> mine = widget.applications.where((application) {
+      return application.studentId == widget.student.id;
+    }).toList();
+
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              'My Job Applications',
+              style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
+            ),
+            const SizedBox(height: 12),
+            if (mine.isEmpty)
+              const Padding(
+                padding: EdgeInsets.all(20),
+                child: Center(child: Text('No job applications yet.')),
+              )
+            else
+              ...mine.take(8).map((application) {
+                IconData icon;
+                String status = application.status.toString();
+
+                if (status == 'approved') {
+                  icon = Icons.check_circle_outline;
+                } else if (status == 'denied') {
+                  icon = Icons.cancel_outlined;
+                } else {
+                  icon = Icons.schedule_outlined;
+                }
+
+                return ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: Icon(icon),
+                  title: Text(application.jobTitle),
+                  subtitle: Text(status.toUpperCase()),
+                );
+              }),
+          ],
+        ),
+      ),
+    );
   }
 
   Future<void> refresh() async {
@@ -209,6 +374,10 @@ class _StudentViewState extends State<StudentView> {
                           transactionCard(),
                         ],
                       ),
+
+                    const SizedBox(height: 16),
+
+                    applicationHistoryCard(),
                   ],
                 ),
               ),
@@ -365,6 +534,9 @@ class _StudentViewState extends State<StudentView> {
 
   Widget jobsPage() {
     List<dynamic> jobs = getOpenJobs();
+    final bool alreadyEmployed =
+        widget.student.jobId != null &&
+        widget.student.jobId.toString().isNotEmpty;
 
     return LayoutBuilder(
       builder: (context, box) {
@@ -372,116 +544,116 @@ class _StudentViewState extends State<StudentView> {
 
         return RefreshIndicator(
           onRefresh: refresh,
-
           child: SingleChildScrollView(
             physics: const AlwaysScrollableScrollPhysics(),
-
             padding: EdgeInsets.all(padding),
-
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-
-              children: [
-                Text(
-                  'Apply for a Job',
-
-                  style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-
-                const SizedBox(height: 8),
-
-                const Text(
-                  'Jobs allow you to earn classroom money. Your teacher reviews each application.',
-                ),
-
-                const SizedBox(height: 16),
-
-                if (jobs.isEmpty)
-                  const Card(
-                    child: Padding(
-                      padding: EdgeInsets.all(30),
-
-                      child: Text('There are no open jobs right now.'),
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 1250),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Apply for a Job',
+                      style: Theme.of(context).textTheme.headlineSmall
+                          ?.copyWith(fontWeight: FontWeight.bold),
                     ),
-                  )
-                else
-                  Wrap(
-                    spacing: 12,
-                    runSpacing: 12,
-
-                    children: jobs.map((job) {
-                      bool applied = alreadyApplied(job);
-
-                      return SizedBox(
-                        width: 330,
-
-                        child: Card(
-                          child: Padding(
-                            padding: const EdgeInsets.all(16),
-
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-
-                              children: [
-                                Text(
-                                  job.title,
-
-                                  style: const TextStyle(
-                                    fontSize: 18,
-
-                                    fontWeight: FontWeight.bold,
-                                  ),
-                                ),
-
-                                const SizedBox(height: 10),
-
-                                Text(
-                                  '${job.spots - job.workers} open positions',
-                                ),
-
-                                Text(
-                                  'Weekly pay: \$${job.pay.toStringAsFixed(2)}',
-                                ),
-
-                                const SizedBox(height: 14),
-
-                                SizedBox(
-                                  width: double.infinity,
-
-                                  child: ElevatedButton(
-                                    onPressed: applied || working
-                                        ? null
-                                        : () async {
-                                            setState(() {
-                                              working = true;
-                                            });
-
-                                            await widget.onApplyForJob(job);
-
-                                            if (mounted) {
-                                              setState(() {
-                                                working = false;
-                                              });
-                                            }
-                                          },
-
-                                    child: Text(
-                                      applied
-                                          ? 'Application Submitted'
-                                          : 'Apply',
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
+                    const SizedBox(height: 8),
+                    Text(
+                      alreadyEmployed
+                          ? 'You already have a classroom job. Ask your teacher to change or remove it before applying for another.'
+                          : 'Jobs allow you to earn classroom money. Your teacher reviews each application.',
+                    ),
+                    const SizedBox(height: 16),
+                    if (jobs.isEmpty)
+                      const Card(
+                        child: Padding(
+                          padding: EdgeInsets.all(30),
+                          child: Text('There are no open jobs right now.'),
                         ),
-                      );
-                    }).toList(),
-                  ),
-              ],
+                      )
+                    else
+                      Wrap(
+                        spacing: 12,
+                        runSpacing: 12,
+                        children: jobs.map((job) {
+                          bool applied = alreadyApplied(job);
+                          int open = job.spots - job.workers;
+                          if (open < 0) {
+                            open = 0;
+                          }
+
+                          return SizedBox(
+                            width: 330,
+                            child: Card(
+                              child: Padding(
+                                padding: const EdgeInsets.all(16),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Row(
+                                      children: [
+                                        const CircleAvatar(
+                                          child: Icon(Icons.work_outline),
+                                        ),
+                                        const SizedBox(width: 10),
+                                        Expanded(
+                                          child: Text(
+                                            job.title,
+                                            style: const TextStyle(
+                                              fontSize: 18,
+                                              fontWeight: FontWeight.bold,
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                    const SizedBox(height: 10),
+                                    Text('$open open positions'),
+                                    Text(
+                                      'Weekly pay: \$${job.pay.toStringAsFixed(2)}',
+                                    ),
+                                    const SizedBox(height: 14),
+                                    SizedBox(
+                                      width: double.infinity,
+                                      child: ElevatedButton(
+                                        onPressed:
+                                            applied ||
+                                                working ||
+                                                alreadyEmployed
+                                            ? null
+                                            : () async {
+                                                setState(() {
+                                                  working = true;
+                                                });
+
+                                                await widget.onApplyForJob(job);
+
+                                                if (mounted) {
+                                                  setState(() {
+                                                    working = false;
+                                                  });
+                                                }
+                                              },
+                                        child: Text(
+                                          alreadyEmployed
+                                              ? 'Already Employed'
+                                              : applied
+                                              ? 'Application Submitted'
+                                              : 'Apply',
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          );
+                        }).toList(),
+                      ),
+                  ],
+                ),
+              ),
             ),
           ),
         );
@@ -778,6 +950,14 @@ class _StudentViewState extends State<StudentView> {
                 onPressed: working ? null : refresh,
 
                 icon: const Icon(Icons.refresh),
+              ),
+
+              IconButton(
+                tooltip: 'Change password',
+
+                onPressed: working ? null : showChangePasswordDialog,
+
+                icon: const Icon(Icons.password_outlined),
               ),
 
               TextButton.icon(
