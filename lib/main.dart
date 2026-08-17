@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'student_view.dart';
+import 'set_password_page.dart';
 
 const String supabaseUrl = 'https://gkjumgkdrdulcgxypfrc.supabase.co';
 
@@ -13,8 +14,17 @@ Future<void> main() async {
 
   await Supabase.initialize(url: supabaseUrl, anonKey: supabaseAnonKey);
 
-  // For a classroom app I want a fresh login whenever the app opens.
-  if (Supabase.instance.client.auth.currentSession != null) {
+  // Normal visits start at the login page.
+  //
+  // Student invitation links are different: Supabase uses the invitation
+  // link to establish a temporary authenticated session so the student can
+  // choose a password. Do not destroy that session when ?setup=student is
+  // present in the URL.
+  final bool studentSetupRequested =
+      Uri.base.queryParameters['setup'] == 'student';
+
+  if (!studentSetupRequested &&
+      Supabase.instance.client.auth.currentSession != null) {
     await Supabase.instance.client.auth.signOut();
   }
 
@@ -185,12 +195,20 @@ class ClassBankApp extends StatefulWidget {
 
 class _ClassBankAppState extends State<ClassBankApp> {
   bool loggedIn = false;
+  bool studentSetupMode = false;
 
   bool darkMode = true;
   bool roundedCards = true;
   bool compactMode = false;
 
   Color mainColor = Colors.deepOrange;
+
+  @override
+  void initState() {
+    super.initState();
+
+    studentSetupMode = Uri.base.queryParameters['setup'] == 'student';
+  }
 
   ThemeData getTheme() {
     ColorScheme colors = ColorScheme.fromSeed(
@@ -235,6 +253,17 @@ class _ClassBankAppState extends State<ClassBankApp> {
     );
   }
 
+  void finishStudentSetup() {
+    if (!mounted) {
+      return;
+    }
+
+    setState(() {
+      studentSetupMode = false;
+      loggedIn = true;
+    });
+  }
+
   Future<void> logout() async {
     await Supabase.instance.client.auth.signOut();
 
@@ -243,6 +272,7 @@ class _ClassBankAppState extends State<ClassBankApp> {
     }
 
     setState(() {
+      studentSetupMode = false;
       loggedIn = false;
     });
   }
@@ -254,7 +284,9 @@ class _ClassBankAppState extends State<ClassBankApp> {
       debugShowCheckedModeBanner: false,
       theme: getTheme(),
 
-      home: loggedIn
+      home: studentSetupMode
+          ? SetPasswordPage(onComplete: finishStudentSetup)
+          : loggedIn
           ? RoleRouter(
               compactMode: compactMode,
 
@@ -1144,7 +1176,7 @@ class _TeacherPageState extends State<TeacherPage> {
   }
 
   Future<void> addStudent() async {
-    if (classId == null) {
+    if (classId == null || saving) {
       return;
     }
 
@@ -1171,6 +1203,8 @@ class _TeacherPageState extends State<TeacherPage> {
 
                   autofocus: true,
 
+                  textCapitalization: TextCapitalization.words,
+
                   decoration: const InputDecoration(labelText: 'Student name'),
                 ),
 
@@ -1181,10 +1215,13 @@ class _TeacherPageState extends State<TeacherPage> {
 
                   keyboardType: TextInputType.emailAddress,
 
-                  decoration: const InputDecoration(
-                    labelText: 'Student login email',
+                  autofillHints: const [AutofillHints.email],
 
-                    helperText: 'This should match their Supabase login.',
+                  decoration: const InputDecoration(
+                    labelText: 'Student email',
+
+                    helperText:
+                        'Class Bank will send this address an account invitation.',
                   ),
                 ),
               ],
@@ -1205,13 +1242,17 @@ class _TeacherPageState extends State<TeacherPage> {
 
                 String email = emailBox.text.trim().toLowerCase();
 
-                if (name.isEmpty) {
+                bool validEmail = RegExp(
+                  r'^[^\s@]+@[^\s@]+\.[^\s@]+$',
+                ).hasMatch(email);
+
+                if (name.isEmpty || !validEmail) {
                   return;
                 }
 
                 Navigator.pop(dialogContext, {'name': name, 'email': email});
               },
-              child: const Text('Add Student'),
+              child: const Text('Add & Invite'),
             ),
           ],
         );
@@ -1225,20 +1266,106 @@ class _TeacherPageState extends State<TeacherPage> {
       return;
     }
 
+    String email = result['email']!;
+
+    bool emailAlreadyUsed = students.any((student) {
+      return student.loginEmail?.trim().toLowerCase() == email;
+    });
+
+    if (emailAlreadyUsed) {
+      showMessage('A student in this class already uses $email.');
+
+      return;
+    }
+
     try {
-      await supabase.from('students').insert({
-        'class_id': classId,
-
-        'display_name': result['name'],
-
-        'login_email': result['email']!.isEmpty ? null : result['email'],
-
-        'balance': 0,
+      setState(() {
+        saving = true;
       });
 
-      await loadEverything();
+      Map<String, dynamic> insertedStudent = await supabase
+          .from('students')
+          .insert({
+            'class_id': classId,
+
+            'display_name': result['name'],
+
+            'login_email': email,
+
+            'balance': 0,
+          })
+          .select('id')
+          .single();
+
+      String studentId = insertedStudent['id'].toString();
+
+      try {
+        await supabase.functions.invoke(
+          'invite-student',
+          body: {'studentId': studentId},
+        );
+
+        await loadEverything();
+
+        showMessage('Student added. Invitation sent to $email.');
+      } catch (inviteError) {
+        await loadEverything();
+
+        showMessage(
+          'Student was added, but the invitation could not be sent. '
+          'Open the student and choose Send / Resend Invitation. '
+          '$inviteError',
+        );
+      }
     } catch (e) {
       showMessage('Could not add student: $e');
+    } finally {
+      if (mounted) {
+        setState(() {
+          saving = false;
+        });
+      }
+    }
+  }
+
+  Future<void> sendStudentInvitation(Student student) async {
+    if (saving) {
+      return;
+    }
+
+    if (student.userId != null) {
+      showMessage('${student.name} already has a linked Class Bank account.');
+
+      return;
+    }
+
+    String email = student.loginEmail?.trim().toLowerCase() ?? '';
+
+    if (email.isEmpty) {
+      showMessage('Add a login email before sending an invitation.');
+
+      return;
+    }
+
+    try {
+      setState(() {
+        saving = true;
+      });
+
+      await supabase.functions.invoke(
+        'invite-student',
+        body: {'studentId': student.id},
+      );
+
+      showMessage('Invitation sent to $email.');
+    } catch (e) {
+      showMessage('Could not send invitation: $e');
+    } finally {
+      if (mounted) {
+        setState(() {
+          saving = false;
+        });
+      }
     }
   }
 
@@ -1683,6 +1810,28 @@ class _TeacherPageState extends State<TeacherPage> {
                         ? 'No login email linked'
                         : 'Login: ${student.loginEmail}',
                   ),
+
+                  if (student.userId == null && student.loginEmail != null) ...[
+                    const SizedBox(height: 14),
+
+                    SizedBox(
+                      width: double.infinity,
+
+                      child: OutlinedButton.icon(
+                        onPressed: saving
+                            ? null
+                            : () {
+                                Navigator.pop(sheetContext);
+
+                                sendStudentInvitation(student);
+                              },
+
+                        icon: const Icon(Icons.mark_email_unread_outlined),
+
+                        label: const Text('Send / Resend Invitation'),
+                      ),
+                    ),
+                  ],
 
                   const SizedBox(height: 18),
 
