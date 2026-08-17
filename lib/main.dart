@@ -1,67 +1,195 @@
 import 'package:flutter/material.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 import 'student_view.dart';
 
-void main() {
+const String supabaseUrl = 'https://gkjumgkdrdulcgxypfrc.supabase.co';
+
+// PUT YOUR NEW SUPABASE PUBLISHABLE/ANON KEY HERE.
+// Never use a service_role or sb_secret key in Flutter.
+const String supabaseAnonKey = 'sb_publishable_UolZFMgBgwEnND-K9zpSNg_E77wTSJS';
+
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+
+  await Supabase.initialize(url: supabaseUrl, anonKey: supabaseAnonKey);
+
+  // For a classroom app I want a fresh login whenever the app opens.
+  if (Supabase.instance.client.auth.currentSession != null) {
+    await Supabase.instance.client.auth.signOut();
+  }
+
   runApp(const ClassBankApp());
 }
 
+// ------------------------------------------------------------
+// Models
+// ------------------------------------------------------------
+
 class Student {
   Student({
+    required this.id,
+    required this.classId,
     required this.name,
-    this.balance = 0,
+    required this.balance,
+    this.userId,
+    this.loginEmail,
+    this.jobId,
     this.jobTitle = 'No job assigned',
   });
 
+  String id;
+  String classId;
+  String? userId;
   String name;
+  String? loginEmail;
   double balance;
+  String? jobId;
   String jobTitle;
+
+  factory Student.fromMap(Map<String, dynamic> map) {
+    return Student(
+      id: map['id'].toString(),
+      classId: map['class_id'].toString(),
+      userId: map['user_id']?.toString(),
+      name: map['display_name']?.toString() ?? 'Student',
+      loginEmail: map['login_email']?.toString(),
+      balance: numberToDouble(map['balance']),
+      jobId: map['job_id']?.toString(),
+    );
+  }
 }
 
 class ClassJob {
   ClassJob({
+    required this.id,
+    required this.classId,
     required this.title,
     required this.pay,
     required this.spots,
+    required this.active,
     this.workers = 0,
   });
 
+  String id;
+  String classId;
   String title;
   double pay;
   int spots;
+  bool active;
   int workers;
+
+  factory ClassJob.fromMap(Map<String, dynamic> map) {
+    return ClassJob(
+      id: map['id'].toString(),
+      classId: map['class_id'].toString(),
+      title: map['title']?.toString() ?? 'Job',
+      pay: numberToDouble(map['pay']),
+      spots: numberToInt(map['spots'], 1),
+      active: map['active'] != false,
+    );
+  }
 }
 
 class StoreItem {
-  StoreItem({required this.name, required this.price, this.inStock = true});
+  StoreItem({
+    required this.id,
+    required this.classId,
+    required this.name,
+    required this.price,
+    required this.inStock,
+  });
 
+  String id;
+  String classId;
   String name;
   double price;
   bool inStock;
+
+  factory StoreItem.fromMap(Map<String, dynamic> map) {
+    return StoreItem(
+      id: map['id'].toString(),
+      classId: map['class_id'].toString(),
+      name: map['name']?.toString() ?? 'Item',
+      price: numberToDouble(map['price']),
+      inStock: map['in_stock'] != false,
+    );
+  }
 }
 
 class MoneyAction {
   MoneyAction({
+    required this.id,
+    required this.classId,
+    required this.studentId,
     required this.studentName,
     required this.title,
     required this.amount,
   });
 
+  String id;
+  String classId;
+  String studentId;
   String studentName;
   String title;
   double amount;
 }
 
+class JobApplication {
+  JobApplication({
+    required this.id,
+    required this.classId,
+    required this.studentId,
+    required this.studentName,
+    required this.jobId,
+    required this.jobTitle,
+    required this.status,
+  });
+
+  String id;
+  String classId;
+  String studentId;
+  String studentName;
+  String jobId;
+  String jobTitle;
+  String status;
+}
+
+double numberToDouble(dynamic value) {
+  if (value is num) {
+    return value.toDouble();
+  }
+
+  return double.tryParse(value?.toString() ?? '') ?? 0;
+}
+
+int numberToInt(dynamic value, int fallback) {
+  if (value is int) {
+    return value;
+  }
+
+  return int.tryParse(value?.toString() ?? '') ?? fallback;
+}
+
+// ------------------------------------------------------------
+// Main App
+// ------------------------------------------------------------
+
 class ClassBankApp extends StatefulWidget {
   const ClassBankApp({super.key});
 
   @override
-  State<ClassBankApp> createState() => _ClassBankAppState();
+  State<ClassBankApp> createState() {
+    return _ClassBankAppState();
+  }
 }
 
 class _ClassBankAppState extends State<ClassBankApp> {
+  bool loggedIn = false;
+
   bool darkMode = true;
   bool roundedCards = true;
   bool compactMode = false;
+
   Color mainColor = Colors.deepOrange;
 
   ThemeData getTheme() {
@@ -70,14 +198,16 @@ class _ClassBankAppState extends State<ClassBankApp> {
       brightness: darkMode ? Brightness.dark : Brightness.light,
     );
 
-    double radius = roundedCards ? 18 : 4;
+    double radius = roundedCards ? 18 : 5;
 
     return ThemeData(
       useMaterial3: true,
       colorScheme: colors,
+
       scaffoldBackgroundColor: darkMode
           ? const Color(0xFF111827)
           : const Color(0xFFF5F7FA),
+
       cardTheme: CardThemeData(
         elevation: roundedCards ? 2 : 0,
         margin: EdgeInsets.zero,
@@ -86,6 +216,11 @@ class _ClassBankAppState extends State<ClassBankApp> {
           side: BorderSide(color: darkMode ? Colors.white12 : Colors.black12),
         ),
       ),
+
+      inputDecorationTheme: InputDecorationTheme(
+        border: OutlineInputBorder(borderRadius: BorderRadius.circular(radius)),
+      ),
+
       elevatedButtonTheme: ElevatedButtonThemeData(
         style: ElevatedButton.styleFrom(
           padding: EdgeInsets.symmetric(
@@ -97,1100 +232,1724 @@ class _ClassBankAppState extends State<ClassBankApp> {
           ),
         ),
       ),
-      inputDecorationTheme: InputDecorationTheme(
-        border: OutlineInputBorder(borderRadius: BorderRadius.circular(radius)),
-      ),
     );
   }
 
-  void changeDarkMode(bool value) {
-    setState(() {
-      darkMode = value;
-    });
-  }
+  Future<void> logout() async {
+    await Supabase.instance.client.auth.signOut();
 
-  void changeRoundedCards(bool value) {
-    setState(() {
-      roundedCards = value;
-    });
-  }
+    if (!mounted) {
+      return;
+    }
 
-  void changeCompactMode(bool value) {
     setState(() {
-      compactMode = value;
-    });
-  }
-
-  void changeColor(Color color) {
-    setState(() {
-      mainColor = color;
+      loggedIn = false;
     });
   }
 
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      debugShowCheckedModeBanner: false,
       title: 'Class Bank',
+      debugShowCheckedModeBanner: false,
       theme: getTheme(),
-      home: TeacherPage(
-        darkMode: darkMode,
-        roundedCards: roundedCards,
-        compactMode: compactMode,
-        mainColor: mainColor,
-        onDarkModeChanged: changeDarkMode,
-        onRoundedChanged: changeRoundedCards,
-        onCompactChanged: changeCompactMode,
-        onColorChanged: changeColor,
+
+      home: loggedIn
+          ? RoleRouter(
+              compactMode: compactMode,
+
+              darkMode: darkMode,
+
+              roundedCards: roundedCards,
+
+              mainColor: mainColor,
+
+              onDarkModeChanged: (value) {
+                setState(() {
+                  darkMode = value;
+                });
+              },
+
+              onRoundedChanged: (value) {
+                setState(() {
+                  roundedCards = value;
+                });
+              },
+
+              onCompactChanged: (value) {
+                setState(() {
+                  compactMode = value;
+                });
+              },
+
+              onColorChanged: (value) {
+                setState(() {
+                  mainColor = value;
+                });
+              },
+
+              onLogout: logout,
+            )
+          : LoginPage(
+              onLogin: () {
+                setState(() {
+                  loggedIn = true;
+                });
+              },
+            ),
+    );
+  }
+}
+
+// ------------------------------------------------------------
+// Login
+// ------------------------------------------------------------
+
+class LoginPage extends StatefulWidget {
+  const LoginPage({super.key, required this.onLogin});
+
+  final VoidCallback onLogin;
+
+  @override
+  State<LoginPage> createState() {
+    return _LoginPageState();
+  }
+}
+
+class _LoginPageState extends State<LoginPage> {
+  TextEditingController emailBox = TextEditingController();
+
+  TextEditingController passwordBox = TextEditingController();
+
+  bool loading = false;
+  bool hidePassword = true;
+
+  String errorMessage = '';
+
+  @override
+  void dispose() {
+    emailBox.dispose();
+    passwordBox.dispose();
+
+    super.dispose();
+  }
+
+  Future<void> login() async {
+    String email = emailBox.text.trim();
+    String password = passwordBox.text;
+
+    if (email.isEmpty || password.isEmpty) {
+      setState(() {
+        errorMessage = 'Enter your email and password.';
+      });
+
+      return;
+    }
+
+    setState(() {
+      loading = true;
+      errorMessage = '';
+    });
+
+    try {
+      AuthResponse response = await Supabase.instance.client.auth
+          .signInWithPassword(email: email, password: password);
+
+      if (response.user == null) {
+        throw const AuthException('Login did not return a user.');
+      }
+
+      if (!mounted) {
+        return;
+      }
+
+      widget.onLogin();
+    } on AuthException catch (error) {
+      if (!mounted) {
+        return;
+      }
+
+      setState(() {
+        errorMessage = error.message;
+      });
+    } catch (error) {
+      if (!mounted) {
+        return;
+      }
+
+      setState(() {
+        errorMessage = 'Could not sign in. $error';
+      });
+    }
+
+    if (mounted) {
+      setState(() {
+        loading = false;
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      body: LayoutBuilder(
+        builder: (context, box) {
+          return SingleChildScrollView(
+            padding: const EdgeInsets.all(24),
+
+            child: ConstrainedBox(
+              constraints: BoxConstraints(minHeight: box.maxHeight - 48),
+
+              child: Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 460),
+
+                  child: Card(
+                    child: Padding(
+                      padding: const EdgeInsets.all(26),
+
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+
+                        children: [
+                          const CircleAvatar(
+                            radius: 32,
+                            child: Icon(
+                              Icons.account_balance_wallet_outlined,
+                              size: 32,
+                            ),
+                          ),
+
+                          const SizedBox(height: 16),
+
+                          const Text(
+                            'Class Bank',
+                            style: TextStyle(
+                              fontSize: 30,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+
+                          const SizedBox(height: 6),
+
+                          Text(
+                            'Sign in to your teacher or student account.',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              color: Theme.of(
+                                context,
+                              ).colorScheme.onSurfaceVariant,
+                            ),
+                          ),
+
+                          const SizedBox(height: 24),
+
+                          TextField(
+                            controller: emailBox,
+                            keyboardType: TextInputType.emailAddress,
+                            autofillHints: const [AutofillHints.email],
+                            decoration: const InputDecoration(
+                              labelText: 'Email',
+                              prefixIcon: Icon(Icons.email_outlined),
+                            ),
+                          ),
+
+                          const SizedBox(height: 14),
+
+                          TextField(
+                            controller: passwordBox,
+                            obscureText: hidePassword,
+
+                            autofillHints: const [AutofillHints.password],
+
+                            onSubmitted: (_) {
+                              if (!loading) {
+                                login();
+                              }
+                            },
+
+                            decoration: InputDecoration(
+                              labelText: 'Password',
+
+                              prefixIcon: const Icon(Icons.lock_outline),
+
+                              suffixIcon: IconButton(
+                                onPressed: () {
+                                  setState(() {
+                                    hidePassword = !hidePassword;
+                                  });
+                                },
+
+                                icon: Icon(
+                                  hidePassword
+                                      ? Icons.visibility_outlined
+                                      : Icons.visibility_off_outlined,
+                                ),
+                              ),
+                            ),
+                          ),
+
+                          if (errorMessage.isNotEmpty)
+                            Padding(
+                              padding: const EdgeInsets.only(top: 14),
+
+                              child: Text(
+                                errorMessage,
+                                textAlign: TextAlign.center,
+                                style: TextStyle(
+                                  color: Theme.of(context).colorScheme.error,
+                                ),
+                              ),
+                            ),
+
+                          const SizedBox(height: 20),
+
+                          SizedBox(
+                            width: double.infinity,
+
+                            child: ElevatedButton.icon(
+                              onPressed: loading ? null : login,
+
+                              icon: loading
+                                  ? const SizedBox(
+                                      width: 18,
+                                      height: 18,
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 2,
+                                      ),
+                                    )
+                                  : const Icon(Icons.login),
+
+                              label: Text(
+                                loading ? 'Signing in...' : 'Sign In',
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          );
+        },
       ),
     );
   }
 }
 
-class TeacherPage extends StatefulWidget {
-  const TeacherPage({
+// ------------------------------------------------------------
+// Decide Teacher vs Student
+// ------------------------------------------------------------
+
+class RoleRouter extends StatefulWidget {
+  const RoleRouter({
     super.key,
+    required this.compactMode,
     required this.darkMode,
     required this.roundedCards,
-    required this.compactMode,
     required this.mainColor,
     required this.onDarkModeChanged,
     required this.onRoundedChanged,
     required this.onCompactChanged,
     required this.onColorChanged,
+    required this.onLogout,
   });
 
+  final bool compactMode;
   final bool darkMode;
   final bool roundedCards;
-  final bool compactMode;
+
   final Color mainColor;
 
-  final Function(bool) onDarkModeChanged;
-  final Function(bool) onRoundedChanged;
-  final Function(bool) onCompactChanged;
-  final Function(Color) onColorChanged;
+  final ValueChanged<bool> onDarkModeChanged;
+
+  final ValueChanged<bool> onRoundedChanged;
+
+  final ValueChanged<bool> onCompactChanged;
+
+  final ValueChanged<Color> onColorChanged;
+
+  final VoidCallback onLogout;
 
   @override
-  State<TeacherPage> createState() => _TeacherPageState();
+  State<RoleRouter> createState() {
+    return _RoleRouterState();
+  }
+}
+
+class _RoleRouterState extends State<RoleRouter> {
+  bool loading = true;
+
+  String? error;
+  String? role;
+
+  String displayName = '';
+
+  @override
+  void initState() {
+    super.initState();
+
+    loadProfile();
+  }
+
+  Future<void> loadProfile() async {
+    User? user = Supabase.instance.client.auth.currentUser;
+
+    if (user == null) {
+      widget.onLogout();
+
+      return;
+    }
+
+    try {
+      List<dynamic> rows = await Supabase.instance.client
+          .from('profiles')
+          .select('role, display_name')
+          .eq('id', user.id)
+          .limit(1);
+
+      if (rows.isEmpty) {
+        throw Exception(
+          'This login exists but does not have a Class Bank profile.',
+        );
+      }
+
+      Map<String, dynamic> profile = Map<String, dynamic>.from(
+        rows.first as Map,
+      );
+
+      if (!mounted) {
+        return;
+      }
+
+      setState(() {
+        role = profile['role']?.toString() ?? '';
+
+        displayName = profile['display_name']?.toString().trim() ?? '';
+
+        if (displayName.isEmpty) {
+          displayName = user.email?.split('@').first ?? 'User';
+        }
+
+        loading = false;
+      });
+    } catch (e) {
+      if (!mounted) {
+        return;
+      }
+
+      setState(() {
+        error = e.toString();
+        loading = false;
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (loading) {
+      return const Scaffold(body: Center(child: CircularProgressIndicator()));
+    }
+
+    if (error != null) {
+      return ErrorPage(
+        title: 'Account setup incomplete',
+        message: error!,
+        onLogout: widget.onLogout,
+      );
+    }
+
+    if (role == 'teacher') {
+      return TeacherPage(
+        teacherName: displayName,
+
+        compactMode: widget.compactMode,
+
+        darkMode: widget.darkMode,
+
+        roundedCards: widget.roundedCards,
+
+        mainColor: widget.mainColor,
+
+        onDarkModeChanged: widget.onDarkModeChanged,
+
+        onRoundedChanged: widget.onRoundedChanged,
+
+        onCompactChanged: widget.onCompactChanged,
+
+        onColorChanged: widget.onColorChanged,
+
+        onLogout: widget.onLogout,
+      );
+    }
+
+    if (role == 'student') {
+      return StudentHomePage(
+        compactMode: widget.compactMode,
+
+        onLogout: widget.onLogout,
+      );
+    }
+
+    return ErrorPage(
+      title: 'Unknown account role',
+      message: 'The account must be either teacher or student.',
+      onLogout: widget.onLogout,
+    );
+  }
+}
+
+class ErrorPage extends StatelessWidget {
+  const ErrorPage({
+    super.key,
+    required this.title,
+    required this.message,
+    required this.onLogout,
+  });
+
+  final String title;
+  final String message;
+
+  final VoidCallback onLogout;
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Class Bank'),
+
+        actions: [
+          TextButton.icon(
+            onPressed: onLogout,
+            icon: const Icon(Icons.logout),
+            label: const Text('Logout'),
+          ),
+
+          const SizedBox(width: 8),
+        ],
+      ),
+
+      body: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 600),
+
+          child: Card(
+            child: Padding(
+              padding: const EdgeInsets.all(24),
+
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+
+                children: [
+                  const Icon(Icons.error_outline, size: 42),
+
+                  const SizedBox(height: 12),
+
+                  Text(
+                    title,
+                    style: const TextStyle(
+                      fontSize: 24,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+
+                  const SizedBox(height: 12),
+
+                  Text(message, textAlign: TextAlign.center),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// ------------------------------------------------------------
+// Teacher Page
+// ------------------------------------------------------------
+
+class TeacherPage extends StatefulWidget {
+  const TeacherPage({
+    super.key,
+    required this.teacherName,
+    required this.compactMode,
+    required this.darkMode,
+    required this.roundedCards,
+    required this.mainColor,
+    required this.onDarkModeChanged,
+    required this.onRoundedChanged,
+    required this.onCompactChanged,
+    required this.onColorChanged,
+    required this.onLogout,
+  });
+
+  final String teacherName;
+
+  final bool compactMode;
+  final bool darkMode;
+  final bool roundedCards;
+
+  final Color mainColor;
+
+  final ValueChanged<bool> onDarkModeChanged;
+
+  final ValueChanged<bool> onRoundedChanged;
+
+  final ValueChanged<bool> onCompactChanged;
+
+  final ValueChanged<Color> onColorChanged;
+
+  final VoidCallback onLogout;
+
+  @override
+  State<TeacherPage> createState() {
+    return _TeacherPageState();
+  }
 }
 
 class _TeacherPageState extends State<TeacherPage> {
+  SupabaseClient supabase = Supabase.instance.client;
+
   int pageIndex = 0;
 
-  List<Student> students = [
-    Student(name: 'Student One', balance: 20),
-    Student(name: 'Student Two', balance: 12),
-    Student(name: 'Student Three', balance: 8),
-    Student(name: 'Student Four', balance: 0),
-    Student(name: 'Student Five', balance: 5),
-    Student(name: 'Student Six', balance: 16),
-  ];
+  bool loading = true;
+  bool saving = false;
 
-  List<ClassJob> jobs = [
-    ClassJob(title: 'Backpack hanger', pay: 5, spots: 1),
-    ClassJob(title: 'Bank teller', pay: 8, spots: 1),
-    ClassJob(title: 'Carpet fixer', pay: 6, spots: 1),
-    ClassJob(title: 'Bookshelf organizer', pay: 7, spots: 1),
-    ClassJob(title: 'Chair stacker', pay: 5, spots: 2),
-    ClassJob(title: 'Classroom sweeper', pay: 6, spots: 2),
-  ];
+  String? loadError;
 
-  List<StoreItem> storeItems = [
-    StoreItem(name: 'Homework Pass', price: 15),
-    StoreItem(name: 'Pencil', price: 5),
-    StoreItem(name: 'Sticker Pack', price: 8),
-    StoreItem(name: 'Choose Seat For A Day', price: 20),
-  ];
+  String? classId;
 
-  List<MoneyAction> transactions = [
-    MoneyAction(
-      studentName: 'Student One',
-      title: 'Starting balance',
-      amount: 20,
-    ),
-    MoneyAction(
-      studentName: 'Student Two',
-      title: 'Starting balance',
-      amount: 12,
-    ),
-  ];
+  String className = '';
 
-  List<Map<String, String>> jobApplications = [
-    {'student': 'Student One', 'job': 'Bank teller'},
-    {'student': 'Student Three', 'job': 'Chair stacker'},
-  ];
+  List<Student> students = [];
+
+  List<ClassJob> jobs = [];
+
+  List<StoreItem> storeItems = [];
+
+  List<MoneyAction> transactions = [];
+
+  List<JobApplication> applications = [];
+
+  @override
+  void initState() {
+    super.initState();
+
+    loadEverything();
+  }
 
   double getPadding(double width) {
-    if (widget.compactMode) return 12;
-    if (width > 1000) return 28;
-    if (width > 700) return 20;
+    if (widget.compactMode) {
+      return 12;
+    }
+
+    if (width > 1000) {
+      return 28;
+    }
+
+    if (width > 700) {
+      return 20;
+    }
+
     return 14;
   }
 
   int getColumns(double width) {
-    if (width > 1000) return 3;
-    if (width > 650) return 2;
+    if (width > 1100) {
+      return 3;
+    }
+
+    if (width > 700) {
+      return 2;
+    }
+
     return 1;
   }
 
   void showMessage(String text) {
+    if (!mounted) {
+      return;
+    }
+
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
   }
 
-  void addMoney(Student student, double amount, String title) {
-    setState(() {
-      student.balance += amount;
+  Future<void> loadEverything() async {
+    User? user = supabase.auth.currentUser;
 
-      transactions.insert(
-        0,
-        MoneyAction(studentName: student.name, title: title, amount: amount),
-      );
-    });
-  }
+    if (user == null) {
+      widget.onLogout();
 
-  void takeMoney(Student student, double amount, String title) {
-    setState(() {
-      student.balance -= amount;
-
-      transactions.insert(
-        0,
-        MoneyAction(studentName: student.name, title: title, amount: -amount),
-      );
-    });
-  }
-
-  void buyItem(Student student, StoreItem item) {
-    if (!item.inStock) {
-      showMessage('This item is out of stock.');
-      return;
-    }
-
-    if (student.balance < item.price) {
-      showMessage('Not enough money.');
       return;
     }
 
     setState(() {
-      student.balance -= item.price;
-
-      transactions.insert(
-        0,
-        MoneyAction(
-          studentName: student.name,
-          title: 'Bought ${item.name}',
-          amount: -item.price,
-        ),
-      );
+      loading = true;
+      loadError = null;
     });
 
-    showMessage('${student.name} bought ${item.name}.');
+    try {
+      List<dynamic> classRows = await supabase
+          .from('classes')
+          .select()
+          .eq('teacher_id', user.id)
+          .order('created_at')
+          .limit(1);
+
+      // New teacher:
+      // absolutely no fake class or demo students.
+      if (classRows.isEmpty) {
+        if (!mounted) {
+          return;
+        }
+
+        setState(() {
+          classId = null;
+          className = '';
+
+          students = [];
+          jobs = [];
+          storeItems = [];
+          transactions = [];
+          applications = [];
+
+          loading = false;
+        });
+
+        return;
+      }
+
+      Map<String, dynamic> classMap = Map<String, dynamic>.from(
+        classRows.first as Map,
+      );
+
+      classId = classMap['id'].toString();
+
+      className = classMap['name']?.toString() ?? 'My Class';
+
+      String currentClass = classId!;
+
+      List<dynamic> jobRows = await supabase
+          .from('jobs')
+          .select()
+          .eq('class_id', currentClass)
+          .order('title');
+
+      List<dynamic> studentRows = await supabase
+          .from('students')
+          .select()
+          .eq('class_id', currentClass)
+          .order('display_name');
+
+      List<dynamic> storeRows = await supabase
+          .from('store_items')
+          .select()
+          .eq('class_id', currentClass)
+          .order('name');
+
+      List<dynamic> transactionRows = await supabase
+          .from('transactions')
+          .select()
+          .eq('class_id', currentClass)
+          .order('created_at', ascending: false)
+          .limit(50);
+
+      List<dynamic> applicationRows = await supabase
+          .from('job_applications')
+          .select()
+          .eq('class_id', currentClass)
+          .order('created_at', ascending: false);
+
+      List<ClassJob> loadedJobs = jobRows.map((row) {
+        return ClassJob.fromMap(Map<String, dynamic>.from(row as Map));
+      }).toList();
+
+      List<Student> loadedStudents = studentRows.map((row) {
+        return Student.fromMap(Map<String, dynamic>.from(row as Map));
+      }).toList();
+
+      Map<String, ClassJob> jobsById = {};
+
+      for (ClassJob job in loadedJobs) {
+        jobsById[job.id] = job;
+      }
+
+      for (Student student in loadedStudents) {
+        if (student.jobId != null && jobsById.containsKey(student.jobId)) {
+          student.jobTitle = jobsById[student.jobId]!.title;
+
+          jobsById[student.jobId]!.workers++;
+        }
+      }
+
+      List<StoreItem> loadedStore = storeRows.map((row) {
+        return StoreItem.fromMap(Map<String, dynamic>.from(row as Map));
+      }).toList();
+
+      Map<String, Student> studentsById = {};
+
+      for (Student student in loadedStudents) {
+        studentsById[student.id] = student;
+      }
+
+      List<MoneyAction> loadedTransactions = [];
+
+      for (dynamic row in transactionRows) {
+        Map<String, dynamic> map = Map<String, dynamic>.from(row as Map);
+
+        String studentId = map['student_id'].toString();
+
+        loadedTransactions.add(
+          MoneyAction(
+            id: map['id'].toString(),
+
+            classId: map['class_id'].toString(),
+
+            studentId: studentId,
+
+            studentName: studentsById[studentId]?.name ?? 'Removed student',
+
+            title: map['title']?.toString() ?? 'Transaction',
+
+            amount: numberToDouble(map['amount']),
+          ),
+        );
+      }
+
+      List<JobApplication> loadedApplications = [];
+
+      for (dynamic row in applicationRows) {
+        Map<String, dynamic> map = Map<String, dynamic>.from(row as Map);
+
+        String studentId = map['student_id'].toString();
+
+        String jobId = map['job_id'].toString();
+
+        loadedApplications.add(
+          JobApplication(
+            id: map['id'].toString(),
+
+            classId: map['class_id'].toString(),
+
+            studentId: studentId,
+
+            studentName: studentsById[studentId]?.name ?? 'Unknown student',
+
+            jobId: jobId,
+
+            jobTitle: jobsById[jobId]?.title ?? 'Unknown job',
+
+            status: map['status']?.toString() ?? 'pending',
+          ),
+        );
+      }
+
+      if (!mounted) {
+        return;
+      }
+
+      setState(() {
+        jobs = loadedJobs;
+
+        students = loadedStudents;
+
+        storeItems = loadedStore;
+
+        transactions = loadedTransactions;
+
+        applications = loadedApplications;
+
+        loading = false;
+      });
+    } catch (e) {
+      if (!mounted) {
+        return;
+      }
+
+      setState(() {
+        loadError = e.toString();
+        loading = false;
+      });
+    }
   }
 
-  void applyForJob(Student student, ClassJob job) {
-    bool alreadyApplied = false;
+  Future<void> createClass() async {
+    TextEditingController nameBox = TextEditingController();
 
-    for (Map<String, String> app in jobApplications) {
-      if (app['student'] == student.name && app['job'] == job.title) {
-        alreadyApplied = true;
+    String? name = await showDialog<String>(
+      context: context,
+
+      builder: (dialogContext) {
+        return AlertDialog(
+          title: const Text('Create Your Class'),
+
+          content: TextField(
+            controller: nameBox,
+            autofocus: true,
+            decoration: const InputDecoration(
+              labelText: 'Class name',
+              hintText: 'Example: Period 2',
+            ),
+          ),
+
+          actions: [
+            TextButton(
+              onPressed: () {
+                Navigator.pop(dialogContext);
+              },
+              child: const Text('Cancel'),
+            ),
+
+            ElevatedButton(
+              onPressed: () {
+                String value = nameBox.text.trim();
+
+                if (value.isNotEmpty) {
+                  Navigator.pop(dialogContext, value);
+                }
+              },
+              child: const Text('Create'),
+            ),
+          ],
+        );
+      },
+    );
+
+    nameBox.dispose();
+
+    if (name == null) {
+      return;
+    }
+
+    User? user = supabase.auth.currentUser;
+
+    if (user == null) {
+      return;
+    }
+
+    try {
+      await supabase.from('classes').insert({
+        'teacher_id': user.id,
+        'name': name,
+      });
+
+      await loadEverything();
+    } catch (e) {
+      showMessage('Could not create class: $e');
+    }
+  }
+
+  Future<void> addStudent() async {
+    if (classId == null) {
+      return;
+    }
+
+    TextEditingController nameBox = TextEditingController();
+
+    TextEditingController emailBox = TextEditingController();
+
+    Map<String, String>? result = await showDialog<Map<String, String>>(
+      context: context,
+
+      builder: (dialogContext) {
+        return AlertDialog(
+          title: const Text('Add Student'),
+
+          content: SizedBox(
+            width: 440,
+
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+
+              children: [
+                TextField(
+                  controller: nameBox,
+
+                  autofocus: true,
+
+                  decoration: const InputDecoration(labelText: 'Student name'),
+                ),
+
+                const SizedBox(height: 12),
+
+                TextField(
+                  controller: emailBox,
+
+                  keyboardType: TextInputType.emailAddress,
+
+                  decoration: const InputDecoration(
+                    labelText: 'Student login email',
+
+                    helperText: 'This should match their Supabase login.',
+                  ),
+                ),
+              ],
+            ),
+          ),
+
+          actions: [
+            TextButton(
+              onPressed: () {
+                Navigator.pop(dialogContext);
+              },
+              child: const Text('Cancel'),
+            ),
+
+            ElevatedButton(
+              onPressed: () {
+                String name = nameBox.text.trim();
+
+                String email = emailBox.text.trim().toLowerCase();
+
+                if (name.isEmpty) {
+                  return;
+                }
+
+                Navigator.pop(dialogContext, {'name': name, 'email': email});
+              },
+              child: const Text('Add Student'),
+            ),
+          ],
+        );
+      },
+    );
+
+    nameBox.dispose();
+    emailBox.dispose();
+
+    if (result == null) {
+      return;
+    }
+
+    try {
+      await supabase.from('students').insert({
+        'class_id': classId,
+
+        'display_name': result['name'],
+
+        'login_email': result['email']!.isEmpty ? null : result['email'],
+
+        'balance': 0,
+      });
+
+      await loadEverything();
+    } catch (e) {
+      showMessage('Could not add student: $e');
+    }
+  }
+
+  Future<void> addJob() async {
+    if (classId == null) {
+      return;
+    }
+
+    TextEditingController titleBox = TextEditingController();
+
+    TextEditingController payBox = TextEditingController();
+
+    TextEditingController spotsBox = TextEditingController(text: '1');
+
+    Map<String, dynamic>? result = await showDialog<Map<String, dynamic>>(
+      context: context,
+
+      builder: (dialogContext) {
+        return AlertDialog(
+          title: const Text('Add Job'),
+
+          content: SizedBox(
+            width: 420,
+
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+
+              children: [
+                TextField(
+                  controller: titleBox,
+
+                  decoration: const InputDecoration(labelText: 'Job title'),
+                ),
+
+                const SizedBox(height: 12),
+
+                TextField(
+                  controller: payBox,
+
+                  keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true,
+                  ),
+
+                  decoration: const InputDecoration(labelText: 'Weekly pay'),
+                ),
+
+                const SizedBox(height: 12),
+
+                TextField(
+                  controller: spotsBox,
+
+                  keyboardType: TextInputType.number,
+
+                  decoration: const InputDecoration(
+                    labelText: 'Number of positions',
+                  ),
+                ),
+              ],
+            ),
+          ),
+
+          actions: [
+            TextButton(
+              onPressed: () {
+                Navigator.pop(dialogContext);
+              },
+              child: const Text('Cancel'),
+            ),
+
+            ElevatedButton(
+              onPressed: () {
+                String title = titleBox.text.trim();
+
+                double? pay = double.tryParse(payBox.text.trim());
+
+                int? spots = int.tryParse(spotsBox.text.trim());
+
+                if (title.isEmpty ||
+                    pay == null ||
+                    pay < 0 ||
+                    spots == null ||
+                    spots < 1) {
+                  return;
+                }
+
+                Navigator.pop(dialogContext, {
+                  'title': title,
+                  'pay': pay,
+                  'spots': spots,
+                });
+              },
+              child: const Text('Add Job'),
+            ),
+          ],
+        );
+      },
+    );
+
+    titleBox.dispose();
+    payBox.dispose();
+    spotsBox.dispose();
+
+    if (result == null) {
+      return;
+    }
+
+    try {
+      await supabase.from('jobs').insert({
+        'class_id': classId,
+
+        'title': result['title'],
+
+        'pay': result['pay'],
+
+        'spots': result['spots'],
+
+        'active': true,
+      });
+
+      await loadEverything();
+    } catch (e) {
+      showMessage('Could not add job: $e');
+    }
+  }
+
+  Future<void> addStoreItem() async {
+    if (classId == null) {
+      return;
+    }
+
+    TextEditingController nameBox = TextEditingController();
+
+    TextEditingController priceBox = TextEditingController();
+
+    Map<String, dynamic>? result = await showDialog<Map<String, dynamic>>(
+      context: context,
+
+      builder: (dialogContext) {
+        return AlertDialog(
+          title: const Text('Add Store Item'),
+
+          content: SizedBox(
+            width: 420,
+
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+
+              children: [
+                TextField(
+                  controller: nameBox,
+
+                  decoration: const InputDecoration(labelText: 'Item name'),
+                ),
+
+                const SizedBox(height: 12),
+
+                TextField(
+                  controller: priceBox,
+
+                  keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true,
+                  ),
+
+                  decoration: const InputDecoration(labelText: 'Price'),
+                ),
+              ],
+            ),
+          ),
+
+          actions: [
+            TextButton(
+              onPressed: () {
+                Navigator.pop(dialogContext);
+              },
+              child: const Text('Cancel'),
+            ),
+
+            ElevatedButton(
+              onPressed: () {
+                String name = nameBox.text.trim();
+
+                double? price = double.tryParse(priceBox.text.trim());
+
+                if (name.isEmpty || price == null || price < 0) {
+                  return;
+                }
+
+                Navigator.pop(dialogContext, {'name': name, 'price': price});
+              },
+              child: const Text('Add Item'),
+            ),
+          ],
+        );
+      },
+    );
+
+    nameBox.dispose();
+    priceBox.dispose();
+
+    if (result == null) {
+      return;
+    }
+
+    try {
+      await supabase.from('store_items').insert({
+        'class_id': classId,
+        'name': result['name'],
+        'price': result['price'],
+        'in_stock': true,
+      });
+
+      await loadEverything();
+    } catch (e) {
+      showMessage('Could not add item: $e');
+    }
+  }
+
+  Future<void> changeStoreStatus(StoreItem item, bool value) async {
+    try {
+      await supabase
+          .from('store_items')
+          .update({'in_stock': value})
+          .eq('id', item.id);
+
+      await loadEverything();
+    } catch (e) {
+      showMessage('Could not update item: $e');
+    }
+  }
+
+  Future<void> adjustBalance(
+    Student student,
+    double amount,
+    String title,
+  ) async {
+    try {
+      setState(() {
+        saving = true;
+      });
+
+      await supabase.rpc(
+        'teacher_adjust_balance',
+
+        params: {
+          'p_student_id': student.id,
+
+          'p_amount': amount,
+
+          'p_title': title,
+        },
+      );
+
+      await loadEverything();
+    } catch (e) {
+      showMessage('Could not update balance: $e');
+    }
+
+    if (mounted) {
+      setState(() {
+        saving = false;
+      });
+    }
+  }
+
+  Future<void> payJobs() async {
+    if (classId == null || saving) {
+      return;
+    }
+
+    try {
+      setState(() {
+        saving = true;
+      });
+
+      await supabase.rpc('pay_class_jobs', params: {'p_class_id': classId});
+
+      await loadEverything();
+
+      showMessage('Job paychecks sent.');
+    } catch (e) {
+      showMessage('Could not pay jobs: $e');
+    }
+
+    if (mounted) {
+      setState(() {
+        saving = false;
+      });
+    }
+  }
+
+  Future<void> assignJob(Student student, ClassJob? job) async {
+    if (job != null && job.workers >= job.spots && student.jobId != job.id) {
+      showMessage('That job is already full.');
+
+      return;
+    }
+
+    try {
+      await supabase
+          .from('students')
+          .update({'job_id': job?.id})
+          .eq('id', student.id);
+
+      await loadEverything();
+    } catch (e) {
+      showMessage('Could not assign job: $e');
+    }
+  }
+
+  Future<void> removeStudent(Student student) async {
+    bool? confirm = await showDialog<bool>(
+      context: context,
+
+      builder: (dialogContext) {
+        return AlertDialog(
+          title: const Text('Remove Student?'),
+
+          content: Text('Remove ${student.name} from this class?'),
+
+          actions: [
+            TextButton(
+              onPressed: () {
+                Navigator.pop(dialogContext, false);
+              },
+              child: const Text('Cancel'),
+            ),
+
+            ElevatedButton(
+              onPressed: () {
+                Navigator.pop(dialogContext, true);
+              },
+              child: const Text('Remove'),
+            ),
+          ],
+        );
+      },
+    );
+
+    if (confirm != true) {
+      return;
+    }
+
+    try {
+      await supabase.from('students').delete().eq('id', student.id);
+
+      await loadEverything();
+    } catch (e) {
+      showMessage('Could not remove student: $e');
+    }
+  }
+
+  Future<void> approveApplication(JobApplication application) async {
+    Student? student;
+    ClassJob? job;
+
+    for (Student current in students) {
+      if (current.id == application.studentId) {
+        student = current;
       }
     }
 
-    if (alreadyApplied) {
-      showMessage('You already applied for this job.');
+    for (ClassJob current in jobs) {
+      if (current.id == application.jobId) {
+        job = current;
+      }
+    }
+
+    if (student == null || job == null) {
+      showMessage('Student or job no longer exists.');
+
       return;
     }
 
     if (job.workers >= job.spots) {
-      showMessage('This job is full.');
-      return;
-    }
-
-    setState(() {
-      jobApplications.add({'student': student.name, 'job': job.title});
-    });
-
-    showMessage('${student.name} applied for ${job.title}.');
-  }
-
-  void payJobs() {
-    setState(() {
-      for (Student student in students) {
-        if (student.jobTitle != 'No job assigned') {
-          for (ClassJob job in jobs) {
-            if (job.title == student.jobTitle) {
-              student.balance += job.pay;
-
-              transactions.insert(
-                0,
-                MoneyAction(
-                  studentName: student.name,
-                  title: 'Job paycheck',
-                  amount: job.pay,
-                ),
-              );
-            }
-          }
-        }
-      }
-    });
-  }
-
-  void assignJob(Student student, ClassJob newJob) {
-    if (newJob.workers >= newJob.spots) {
       showMessage('That job is already full.');
+
       return;
     }
 
-    setState(() {
-      if (student.jobTitle != 'No job assigned') {
-        for (ClassJob oldJob in jobs) {
-          if (oldJob.title == student.jobTitle && oldJob.workers > 0) {
-            oldJob.workers--;
-          }
-        }
-      }
+    try {
+      await supabase
+          .from('students')
+          .update({'job_id': job.id})
+          .eq('id', student.id);
 
-      student.jobTitle = newJob.title;
-      newJob.workers++;
+      await supabase
+          .from('job_applications')
+          .update({'status': 'approved'})
+          .eq('id', application.id);
 
-      transactions.insert(
-        0,
-        MoneyAction(
-          studentName: student.name,
-          title: 'Assigned job: ${newJob.title}',
-          amount: 0,
-        ),
-      );
-    });
-  }
-
-  void approveApplication(int index) {
-    String studentName = jobApplications[index]['student'] ?? '';
-    String jobName = jobApplications[index]['job'] ?? '';
-
-    Student? pickedStudent;
-    ClassJob? pickedJob;
-
-    for (Student student in students) {
-      if (student.name == studentName) {
-        pickedStudent = student;
-      }
+      await loadEverything();
+    } catch (e) {
+      showMessage('Could not approve application: $e');
     }
+  }
 
-    for (ClassJob job in jobs) {
-      if (job.title == jobName) {
-        pickedJob = job;
-      }
+  Future<void> denyApplication(JobApplication application) async {
+    try {
+      await supabase
+          .from('job_applications')
+          .update({'status': 'denied'})
+          .eq('id', application.id);
+
+      await loadEverything();
+    } catch (e) {
+      showMessage('Could not deny application: $e');
     }
-
-    if (pickedStudent != null && pickedJob != null) {
-      assignJob(pickedStudent, pickedJob);
-    }
-
-    setState(() {
-      jobApplications.removeAt(index);
-    });
-  }
-
-  void denyApplication(int index) {
-    setState(() {
-      jobApplications.removeAt(index);
-    });
-  }
-
-  Future<void> showAddStudentBox() async {
-    TextEditingController nameBox = TextEditingController();
-
-    await showDialog(
-      context: context,
-      builder: (boxContext) {
-        return AlertDialog(
-          title: const Text('Add Student'),
-          content: TextField(
-            controller: nameBox,
-            decoration: const InputDecoration(labelText: 'Student name'),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () {
-                Navigator.pop(boxContext);
-              },
-              child: const Text('Cancel'),
-            ),
-            ElevatedButton(
-              onPressed: () {
-                String name = nameBox.text.trim();
-
-                if (name.isNotEmpty) {
-                  setState(() {
-                    students.add(Student(name: name));
-                  });
-
-                  Navigator.pop(boxContext);
-                }
-              },
-              child: const Text('Add'),
-            ),
-          ],
-        );
-      },
-    );
-  }
-
-  Future<void> showAddJobBox() async {
-    TextEditingController titleBox = TextEditingController();
-    TextEditingController payBox = TextEditingController();
-    TextEditingController spotsBox = TextEditingController();
-
-    await showDialog(
-      context: context,
-      builder: (boxContext) {
-        return AlertDialog(
-          title: const Text('Add Job'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(
-                controller: titleBox,
-                decoration: const InputDecoration(labelText: 'Job title'),
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: payBox,
-                keyboardType: TextInputType.number,
-                decoration: const InputDecoration(labelText: 'Pay'),
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: spotsBox,
-                keyboardType: TextInputType.number,
-                decoration: const InputDecoration(labelText: 'Open spots'),
-              ),
-            ],
-          ),
-          actions: [
-            TextButton(
-              onPressed: () {
-                Navigator.pop(boxContext);
-              },
-              child: const Text('Cancel'),
-            ),
-            ElevatedButton(
-              onPressed: () {
-                String title = titleBox.text.trim();
-                double pay = double.tryParse(payBox.text) ?? 0;
-                int spots = int.tryParse(spotsBox.text) ?? 1;
-
-                if (title.isNotEmpty) {
-                  setState(() {
-                    jobs.add(ClassJob(title: title, pay: pay, spots: spots));
-                  });
-
-                  Navigator.pop(boxContext);
-                }
-              },
-              child: const Text('Save'),
-            ),
-          ],
-        );
-      },
-    );
-  }
-
-  Future<void> showAddStoreItemBox() async {
-    TextEditingController nameBox = TextEditingController();
-    TextEditingController priceBox = TextEditingController();
-
-    await showDialog(
-      context: context,
-      builder: (boxContext) {
-        return AlertDialog(
-          title: const Text('Add Store Item'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(
-                controller: nameBox,
-                decoration: const InputDecoration(labelText: 'Item name'),
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: priceBox,
-                keyboardType: TextInputType.number,
-                decoration: const InputDecoration(labelText: 'Price'),
-              ),
-            ],
-          ),
-          actions: [
-            TextButton(
-              onPressed: () {
-                Navigator.pop(boxContext);
-              },
-              child: const Text('Cancel'),
-            ),
-            ElevatedButton(
-              onPressed: () {
-                String name = nameBox.text.trim();
-                double price = double.tryParse(priceBox.text) ?? 0;
-
-                if (name.isNotEmpty) {
-                  setState(() {
-                    storeItems.add(StoreItem(name: name, price: price));
-                  });
-
-                  Navigator.pop(boxContext);
-                }
-              },
-              child: const Text('Add'),
-            ),
-          ],
-        );
-      },
-    );
   }
 
   Future<void> showStudentMenu(Student student) async {
     await showModalBottomSheet(
       context: context,
       showDragHandle: true,
-      builder: (boxContext) {
+
+      builder: (sheetContext) {
         return SafeArea(
           child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: Wrap(
-              runSpacing: 12,
-              children: [
-                SizedBox(
-                  width: double.infinity,
-                  child: Text(
+            padding: const EdgeInsets.all(18),
+
+            child: SingleChildScrollView(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+
+                children: [
+                  Text(
                     student.name,
+
                     style: const TextStyle(
-                      fontSize: 22,
+                      fontSize: 24,
                       fontWeight: FontWeight.bold,
                     ),
                   ),
-                ),
-                SizedBox(
-                  width: double.infinity,
-                  child: Text(
-                    'Balance: \$${student.balance.toStringAsFixed(0)}',
-                  ),
-                ),
-                SizedBox(
-                  width: double.infinity,
-                  child: ElevatedButton.icon(
-                    onPressed: () {
-                      Navigator.pop(boxContext);
-                      addMoney(student, 10, 'Bonus');
-                    },
-                    icon: const Icon(Icons.add),
-                    label: const Text('Give +10 Bonus'),
-                  ),
-                ),
-                SizedBox(
-                  width: double.infinity,
-                  child: ElevatedButton.icon(
-                    onPressed: () {
-                      Navigator.pop(boxContext);
-                      takeMoney(student, 5, 'Fine');
-                    },
-                    icon: const Icon(Icons.remove),
-                    label: const Text('Give -5 Fine'),
-                  ),
-                ),
-                SizedBox(
-                  width: double.infinity,
-                  child: ElevatedButton.icon(
-                    onPressed: () {
-                      Navigator.pop(boxContext);
-                      showAssignJobBox(student);
-                    },
-                    icon: const Icon(Icons.work_outline),
-                    label: const Text('Assign Job'),
-                  ),
-                ),
-                SizedBox(
-                  width: double.infinity,
-                  child: TextButton.icon(
-                    onPressed: () {
-                      Navigator.pop(boxContext);
 
-                      setState(() {
-                        students.remove(student);
-                      });
-                    },
-                    icon: const Icon(Icons.delete_outline),
-                    label: const Text('Remove Student'),
+                  const SizedBox(height: 8),
+
+                  Text('Balance: \$${student.balance.toStringAsFixed(2)}'),
+
+                  Text('Job: ${student.jobTitle}'),
+
+                  Text(
+                    student.loginEmail == null
+                        ? 'No login email linked'
+                        : 'Login: ${student.loginEmail}',
                   ),
-                ),
-              ],
-            ),
-          ),
-        );
-      },
-    );
-  }
 
-  Future<void> showAssignJobBox(Student student) async {
-    await showDialog(
-      context: context,
-      builder: (boxContext) {
-        return AlertDialog(
-          title: Text('Assign Job to ${student.name}'),
-          content: SizedBox(
-            width: 400,
-            child: ListView.builder(
-              shrinkWrap: true,
-              itemCount: jobs.length,
-              itemBuilder: (context, index) {
-                ClassJob job = jobs[index];
-                int openSpots = job.spots - job.workers;
+                  const SizedBox(height: 18),
 
-                return ListTile(
-                  leading: const Icon(Icons.work_outline),
-                  title: Text(job.title),
-                  subtitle: Text(
-                    'Pay: \$${job.pay.toStringAsFixed(0)}    Open: $openSpots',
-                  ),
-                  onTap: () {
-                    Navigator.pop(boxContext);
-                    assignJob(student, job);
-                  },
-                );
-              },
-            ),
-          ),
-        );
-      },
-    );
-  }
+                  SizedBox(
+                    width: double.infinity,
 
-  Future<void> showStudentLoginBox() async {
-    if (students.isEmpty) {
-      showMessage('Add a student first.');
-      return;
-    }
+                    child: ElevatedButton.icon(
+                      onPressed: saving
+                          ? null
+                          : () {
+                              Navigator.pop(sheetContext);
 
-    Student pickedStudent = students.first;
-    TextEditingController passwordBox = TextEditingController(text: '1234');
+                              adjustBalance(student, 10, 'Bonus');
+                            },
 
-    await showDialog(
-      context: context,
-      builder: (boxContext) {
-        return StatefulBuilder(
-          builder: (context, updateBox) {
-            return AlertDialog(
-              title: const Text('Student Login'),
-              content: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  DropdownButtonFormField<Student>(
-                    value: pickedStudent,
-                    decoration: const InputDecoration(
-                      labelText: 'Student account',
+                      icon: const Icon(Icons.add),
+
+                      label: const Text('Give \$10 Bonus'),
                     ),
-                    items: students.map((student) {
-                      return DropdownMenuItem(
-                        value: student,
-                        child: Text(student.name),
-                      );
-                    }).toList(),
-                    onChanged: (value) {
-                      if (value != null) {
-                        updateBox(() {
-                          pickedStudent = value;
-                        });
-                      }
-                    },
                   ),
-                  const SizedBox(height: 12),
-                  TextField(
-                    controller: passwordBox,
-                    obscureText: true,
-                    decoration: const InputDecoration(labelText: 'Password'),
+
+                  const SizedBox(height: 8),
+
+                  SizedBox(
+                    width: double.infinity,
+
+                    child: ElevatedButton.icon(
+                      onPressed: saving
+                          ? null
+                          : () {
+                              Navigator.pop(sheetContext);
+
+                              adjustBalance(student, -5, 'Fine');
+                            },
+
+                      icon: const Icon(Icons.remove),
+
+                      label: const Text('Give \$5 Fine'),
+                    ),
+                  ),
+
+                  const SizedBox(height: 8),
+
+                  SizedBox(
+                    width: double.infinity,
+
+                    child: OutlinedButton.icon(
+                      onPressed: () {
+                        Navigator.pop(sheetContext);
+
+                        showAssignJobDialog(student);
+                      },
+
+                      icon: const Icon(Icons.work_outline),
+
+                      label: const Text('Assign Job'),
+                    ),
+                  ),
+
+                  const SizedBox(height: 8),
+
+                  SizedBox(
+                    width: double.infinity,
+
+                    child: TextButton.icon(
+                      onPressed: () {
+                        Navigator.pop(sheetContext);
+
+                        removeStudent(student);
+                      },
+
+                      icon: const Icon(Icons.delete_outline),
+
+                      label: const Text('Remove Student'),
+                    ),
                   ),
                 ],
               ),
-              actions: [
-                TextButton(
-                  onPressed: () {
-                    Navigator.pop(boxContext);
-                  },
-                  child: const Text('Cancel'),
-                ),
-                ElevatedButton(
-                  onPressed: () {
-                    if (passwordBox.text.trim() == '1234') {
-                      Navigator.pop(boxContext);
-
-                      Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (context) {
-                            return StudentView(
-                              student: pickedStudent,
-                              jobs: jobs,
-                              storeItems: storeItems,
-                              transactions: transactions,
-                              applications: jobApplications,
-                              compactMode: widget.compactMode,
-                              onApplyForJob: (job) {
-                                applyForJob(pickedStudent, job);
-                              },
-                              onBuyItem: (item) {
-                                buyItem(pickedStudent, item);
-                              },
-                            );
-                          },
-                        ),
-                      );
-                    } else {
-                      showMessage('Incorrect password.');
-                    }
-                  },
-                  child: const Text('Login'),
-                ),
-              ],
-            );
-          },
+            ),
+          ),
         );
       },
     );
   }
 
-  Future<void> showSettingsBox() async {
+  Future<void> showAssignJobDialog(Student student) async {
+    await showDialog(
+      context: context,
+
+      builder: (dialogContext) {
+        return AlertDialog(
+          title: Text('Assign Job to ${student.name}'),
+
+          content: SizedBox(
+            width: 440,
+
+            child: ListView(
+              shrinkWrap: true,
+
+              children: [
+                ListTile(
+                  leading: const Icon(Icons.close),
+
+                  title: const Text('No job assigned'),
+
+                  onTap: () {
+                    Navigator.pop(dialogContext);
+
+                    assignJob(student, null);
+                  },
+                ),
+
+                ...jobs.map((job) {
+                  int open = job.spots - job.workers;
+
+                  return ListTile(
+                    leading: const Icon(Icons.work_outline),
+
+                    title: Text(job.title),
+
+                    subtitle: Text(
+                      '\$${job.pay.toStringAsFixed(2)} / week • $open open',
+                    ),
+
+                    enabled: open > 0 || student.jobId == job.id,
+
+                    onTap: () {
+                      Navigator.pop(dialogContext);
+
+                      assignJob(student, job);
+                    },
+                  );
+                }),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Future<void> showSettings() async {
     bool darkChoice = widget.darkMode;
+
     bool roundedChoice = widget.roundedCards;
+
     bool compactChoice = widget.compactMode;
+
     Color colorChoice = widget.mainColor;
 
     await showModalBottomSheet(
       context: context,
       showDragHandle: true,
-      builder: (boxContext) {
+
+      builder: (sheetContext) {
         return StatefulBuilder(
-          builder: (context, updateBox) {
+          builder: (context, updateSheet) {
             return SafeArea(
               child: Padding(
                 padding: const EdgeInsets.all(18),
-                child: SingleChildScrollView(
-                  child: Wrap(
-                    runSpacing: 12,
-                    children: [
-                      const SizedBox(
-                        width: double.infinity,
-                        child: Text(
-                          'Display Settings',
-                          style: TextStyle(
-                            fontSize: 22,
-                            fontWeight: FontWeight.bold,
-                          ),
+
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+
+                  children: [
+                    const Text(
+                      'Display Settings',
+                      style: TextStyle(
+                        fontSize: 22,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+
+                    SwitchListTile(
+                      title: const Text('Dark mode'),
+
+                      value: darkChoice,
+
+                      onChanged: (value) {
+                        updateSheet(() {
+                          darkChoice = value;
+                        });
+
+                        widget.onDarkModeChanged(value);
+                      },
+                    ),
+
+                    SwitchListTile(
+                      title: const Text('Rounded cards'),
+
+                      value: roundedChoice,
+
+                      onChanged: (value) {
+                        updateSheet(() {
+                          roundedChoice = value;
+                        });
+
+                        widget.onRoundedChanged(value);
+                      },
+                    ),
+
+                    SwitchListTile(
+                      title: const Text('Compact layout'),
+
+                      value: compactChoice,
+
+                      onChanged: (value) {
+                        updateSheet(() {
+                          compactChoice = value;
+                        });
+
+                        widget.onCompactChanged(value);
+                      },
+                    ),
+
+                    Wrap(
+                      spacing: 8,
+
+                      children: [
+                        ChoiceChip(
+                          label: const Text('Orange'),
+
+                          selected: colorChoice == Colors.deepOrange,
+
+                          onSelected: (_) {
+                            updateSheet(() {
+                              colorChoice = Colors.deepOrange;
+                            });
+
+                            widget.onColorChanged(Colors.deepOrange);
+                          },
                         ),
-                      ),
-                      SwitchListTile(
-                        title: const Text('Dark mode'),
-                        value: darkChoice,
-                        onChanged: (value) {
-                          updateBox(() {
-                            darkChoice = value;
-                          });
 
-                          widget.onDarkModeChanged(value);
-                        },
-                      ),
-                      SwitchListTile(
-                        title: const Text('Rounded cards'),
-                        value: roundedChoice,
-                        onChanged: (value) {
-                          updateBox(() {
-                            roundedChoice = value;
-                          });
+                        ChoiceChip(
+                          label: const Text('Blue'),
 
-                          widget.onRoundedChanged(value);
-                        },
-                      ),
-                      SwitchListTile(
-                        title: const Text('Compact layout'),
-                        value: compactChoice,
-                        onChanged: (value) {
-                          updateBox(() {
-                            compactChoice = value;
-                          });
+                          selected: colorChoice == Colors.blue,
 
-                          widget.onCompactChanged(value);
-                        },
-                      ),
-                      const SizedBox(
-                        width: double.infinity,
-                        child: Text('Accent color'),
-                      ),
-                      Wrap(
-                        spacing: 8,
-                        children: [
-                          ChoiceChip(
-                            label: const Text('Green'),
-                            selected: colorChoice == Colors.green,
-                            onSelected: (value) {
-                              updateBox(() {
-                                colorChoice = Colors.green;
-                              });
+                          onSelected: (_) {
+                            updateSheet(() {
+                              colorChoice = Colors.blue;
+                            });
 
-                              widget.onColorChanged(Colors.green);
-                            },
-                          ),
-                          ChoiceChip(
-                            label: const Text('Blue'),
-                            selected: colorChoice == Colors.blue,
-                            onSelected: (value) {
-                              updateBox(() {
-                                colorChoice = Colors.blue;
-                              });
+                            widget.onColorChanged(Colors.blue);
+                          },
+                        ),
 
-                              widget.onColorChanged(Colors.blue);
-                            },
-                          ),
-                          ChoiceChip(
-                            label: const Text('Purple'),
-                            selected: colorChoice == Colors.purple,
-                            onSelected: (value) {
-                              updateBox(() {
-                                colorChoice = Colors.purple;
-                              });
+                        ChoiceChip(
+                          label: const Text('Green'),
 
-                              widget.onColorChanged(Colors.purple);
-                            },
-                          ),
-                          ChoiceChip(
-                            label: const Text('Orange'),
-                            selected: colorChoice == Colors.deepOrange,
-                            onSelected: (value) {
-                              updateBox(() {
-                                colorChoice = Colors.deepOrange;
-                              });
+                          selected: colorChoice == Colors.green,
 
-                              widget.onColorChanged(Colors.deepOrange);
-                            },
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
+                          onSelected: (_) {
+                            updateSheet(() {
+                              colorChoice = Colors.green;
+                            });
+
+                            widget.onColorChanged(Colors.green);
+                          },
+                        ),
+                      ],
+                    ),
+                  ],
                 ),
               ),
             );
           },
-        );
-      },
-    );
-  }
-
-  Widget getCurrentPage() {
-    if (pageIndex == 0) {
-      return teacherDashboard();
-    } else if (pageIndex == 1) {
-      return jobsPage();
-    } else {
-      return storePage();
-    }
-  }
-
-  Widget teacherDashboard() {
-    return LayoutBuilder(
-      builder: (context, box) {
-        double padding = getPadding(box.maxWidth);
-        bool wide = box.maxWidth > 1000;
-
-        return SingleChildScrollView(
-          padding: EdgeInsets.all(padding),
-          child: Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 1250),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Wrap(
-                    spacing: 12,
-                    runSpacing: 12,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    children: [
-                      Text(
-                        'Teacher Dashboard',
-                        style: Theme.of(context).textTheme.headlineSmall
-                            ?.copyWith(fontWeight: FontWeight.bold),
-                      ),
-                      ElevatedButton.icon(
-                        onPressed: showAddStudentBox,
-                        icon: const Icon(Icons.person_add_alt_1),
-                        label: const Text('Add Student'),
-                      ),
-                      ElevatedButton.icon(
-                        onPressed: payJobs,
-                        icon: const Icon(Icons.payments_outlined),
-                        label: const Text('Pay Jobs'),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 16),
-                  LayoutBuilder(
-                    builder: (context, statBox) {
-                      int columns = box.maxWidth > 800 ? 4 : 2;
-                      double gap = 12;
-                      double width =
-                          (statBox.maxWidth - (gap * (columns - 1))) / columns;
-
-                      double classMoney = 0;
-
-                      for (Student student in students) {
-                        classMoney += student.balance;
-                      }
-
-                      return Wrap(
-                        spacing: gap,
-                        runSpacing: gap,
-                        children: [
-                          SizedBox(
-                            width: width,
-                            child: StatCard(
-                              title: 'Students',
-                              value: '${students.length}',
-                              icon: Icons.groups_outlined,
-                            ),
-                          ),
-                          SizedBox(
-                            width: width,
-                            child: StatCard(
-                              title: 'Jobs',
-                              value: '${jobs.length}',
-                              icon: Icons.work_outline,
-                            ),
-                          ),
-                          SizedBox(
-                            width: width,
-                            child: StatCard(
-                              title: 'Applications',
-                              value: '${jobApplications.length}',
-                              icon: Icons.assignment_outlined,
-                            ),
-                          ),
-                          SizedBox(
-                            width: width,
-                            child: StatCard(
-                              title: 'Class Money',
-                              value: '\$${classMoney.toStringAsFixed(0)}',
-                              icon: Icons.account_balance_wallet_outlined,
-                            ),
-                          ),
-                        ],
-                      );
-                    },
-                  ),
-                  const SizedBox(height: 16),
-                  if (wide)
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Expanded(
-                          flex: 5,
-                          child: Column(
-                            children: [
-                              ToDoCard(applications: jobApplications),
-                              const SizedBox(height: 16),
-                              TransactionCard(transactions: transactions),
-                            ],
-                          ),
-                        ),
-                        const SizedBox(width: 16),
-                        Expanded(
-                          flex: 7,
-                          child: StudentListCard(
-                            students: students,
-                            onTap: showStudentMenu,
-                          ),
-                        ),
-                      ],
-                    )
-                  else
-                    Column(
-                      children: [
-                        ToDoCard(applications: jobApplications),
-                        const SizedBox(height: 16),
-                        TransactionCard(transactions: transactions),
-                        const SizedBox(height: 16),
-                        StudentListCard(
-                          students: students,
-                          onTap: showStudentMenu,
-                        ),
-                      ],
-                    ),
-                ],
-              ),
-            ),
-          ),
-        );
-      },
-    );
-  }
-
-  Widget jobsPage() {
-    return LayoutBuilder(
-      builder: (context, box) {
-        double padding = getPadding(box.maxWidth);
-        int columns = getColumns(box.maxWidth);
-        double gap = 12;
-        double cardWidth =
-            (box.maxWidth - padding * 2 - gap * (columns - 1)) / columns;
-
-        return SingleChildScrollView(
-          padding: EdgeInsets.all(padding),
-          child: Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 1250),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Wrap(
-                    spacing: 12,
-                    runSpacing: 12,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    children: [
-                      Text(
-                        'Job Board',
-                        style: Theme.of(context).textTheme.headlineSmall
-                            ?.copyWith(fontWeight: FontWeight.bold),
-                      ),
-                      ElevatedButton.icon(
-                        onPressed: showAddJobBox,
-                        icon: const Icon(Icons.add),
-                        label: const Text('Add Job'),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 16),
-                  Wrap(
-                    spacing: gap,
-                    runSpacing: gap,
-                    children: jobs.map((job) {
-                      return SizedBox(
-                        width: cardWidth < 260 ? double.infinity : cardWidth,
-                        child: JobCard(job: job),
-                      );
-                    }).toList(),
-                  ),
-                  const SizedBox(height: 24),
-                  const Text(
-                    'Student Job Applications',
-                    style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
-                  ),
-                  const SizedBox(height: 12),
-                  if (jobApplications.isEmpty)
-                    const Card(
-                      child: Padding(
-                        padding: EdgeInsets.all(16),
-                        child: Text('There are no job applications right now.'),
-                      ),
-                    )
-                  else
-                    ListView.separated(
-                      shrinkWrap: true,
-                      physics: const NeverScrollableScrollPhysics(),
-                      itemCount: jobApplications.length,
-                      separatorBuilder: (context, index) {
-                        return const SizedBox(height: 8);
-                      },
-                      itemBuilder: (context, index) {
-                        Map<String, String> app = jobApplications[index];
-
-                        return Card(
-                          child: ListTile(
-                            leading: const Icon(Icons.assignment_ind_outlined),
-                            title: Text(app['student'] ?? ''),
-                            subtitle: Text('Applied for ${app['job'] ?? ''}'),
-                            trailing: Wrap(
-                              spacing: 8,
-                              children: [
-                                ElevatedButton(
-                                  onPressed: () {
-                                    approveApplication(index);
-                                  },
-                                  child: const Text('Approve'),
-                                ),
-                                OutlinedButton(
-                                  onPressed: () {
-                                    denyApplication(index);
-                                  },
-                                  child: const Text('Deny'),
-                                ),
-                              ],
-                            ),
-                          ),
-                        );
-                      },
-                    ),
-                ],
-              ),
-            ),
-          ),
-        );
-      },
-    );
-  }
-
-  Widget storePage() {
-    return LayoutBuilder(
-      builder: (context, box) {
-        double padding = getPadding(box.maxWidth);
-        int columns = getColumns(box.maxWidth);
-        double gap = 12;
-        double cardWidth =
-            (box.maxWidth - padding * 2 - gap * (columns - 1)) / columns;
-
-        return SingleChildScrollView(
-          padding: EdgeInsets.all(padding),
-          child: Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 1250),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Wrap(
-                    spacing: 12,
-                    runSpacing: 12,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    children: [
-                      Text(
-                        'Classroom Store',
-                        style: Theme.of(context).textTheme.headlineSmall
-                            ?.copyWith(fontWeight: FontWeight.bold),
-                      ),
-                      ElevatedButton.icon(
-                        onPressed: showAddStoreItemBox,
-                        icon: const Icon(Icons.add),
-                        label: const Text('Add Item'),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 16),
-                  Wrap(
-                    spacing: gap,
-                    runSpacing: gap,
-                    children: storeItems.map((item) {
-                      return SizedBox(
-                        width: cardWidth < 280 ? double.infinity : cardWidth,
-                        child: StoreItemCard(
-                          item: item,
-                          onSwitch: () {
-                            setState(() {
-                              item.inStock = !item.inStock;
-                            });
-                          },
-                        ),
-                      );
-                    }).toList(),
-                  ),
-                ],
-              ),
-            ),
-          ),
         );
       },
     );
@@ -1198,6 +1957,88 @@ class _TeacherPageState extends State<TeacherPage> {
 
   @override
   Widget build(BuildContext context) {
+    if (loading) {
+      return const Scaffold(body: Center(child: CircularProgressIndicator()));
+    }
+
+    if (loadError != null) {
+      return ErrorPage(
+        title: 'Could not load classroom data',
+        message: loadError!,
+        onLogout: widget.onLogout,
+      );
+    }
+
+    if (classId == null) {
+      return Scaffold(
+        appBar: AppBar(
+          title: const Text('Class Bank'),
+
+          actions: [
+            TextButton.icon(
+              onPressed: widget.onLogout,
+              icon: const Icon(Icons.logout),
+              label: const Text('Logout'),
+            ),
+
+            const SizedBox(width: 8),
+          ],
+        ),
+
+        body: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 620),
+
+            child: Card(
+              child: Padding(
+                padding: const EdgeInsets.all(30),
+
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+
+                  children: [
+                    const CircleAvatar(
+                      radius: 34,
+
+                      child: Icon(Icons.school_outlined, size: 34),
+                    ),
+
+                    const SizedBox(height: 18),
+
+                    Text(
+                      'Welcome, ${widget.teacherName}',
+
+                      style: const TextStyle(
+                        fontSize: 28,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+
+                    const SizedBox(height: 12),
+
+                    const Text(
+                      'Your Class Bank is empty. Create your class first, then add students, jobs, and store items.',
+                      textAlign: TextAlign.center,
+                    ),
+
+                    const SizedBox(height: 22),
+
+                    ElevatedButton.icon(
+                      onPressed: createClass,
+
+                      icon: const Icon(Icons.add),
+
+                      label: const Text('Create My Class'),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
     return LayoutBuilder(
       builder: (context, box) {
         bool wide = box.maxWidth > 900;
@@ -1206,75 +2047,105 @@ class _TeacherPageState extends State<TeacherPage> {
           appBar: AppBar(
             title: Text(
               pageIndex == 0
-                  ? 'Dashboard'
+                  ? className
                   : pageIndex == 1
-                  ? 'Jobs'
-                  : 'Store',
+                  ? '$className • Jobs'
+                  : '$className • Store',
             ),
+
             actions: [
               IconButton(
-                tooltip: 'Student Login',
-                onPressed: showStudentLoginBox,
-                icon: const Icon(Icons.school_outlined),
+                tooltip: 'Refresh',
+                onPressed: loadEverything,
+                icon: const Icon(Icons.refresh),
               ),
+
               IconButton(
                 tooltip: 'Settings',
-                onPressed: showSettingsBox,
+                onPressed: showSettings,
                 icon: const Icon(Icons.settings_outlined),
               ),
-              const Padding(
-                padding: EdgeInsets.only(right: 16),
-                child: Center(child: Text('Hello, Teacher')),
+
+              TextButton.icon(
+                onPressed: widget.onLogout,
+
+                icon: const Icon(Icons.logout),
+
+                label: const Text('Logout'),
+              ),
+
+              Padding(
+                padding: const EdgeInsets.only(right: 16),
+
+                child: Center(child: Text('Hello, ${widget.teacherName}')),
               ),
             ],
           ),
+
           body: Row(
             children: [
               if (wide)
                 NavigationRail(
                   selectedIndex: pageIndex,
+
                   onDestinationSelected: (index) {
                     setState(() {
                       pageIndex = index;
                     });
                   },
+
                   labelType: NavigationRailLabelType.all,
+
                   destinations: const [
                     NavigationRailDestination(
                       icon: Icon(Icons.dashboard_outlined),
                       label: Text('Dashboard'),
                     ),
+
                     NavigationRailDestination(
                       icon: Icon(Icons.work_outline),
                       label: Text('Jobs'),
                     ),
+
                     NavigationRailDestination(
                       icon: Icon(Icons.storefront_outlined),
                       label: Text('Store'),
                     ),
                   ],
                 ),
-              Expanded(child: getCurrentPage()),
+
+              Expanded(
+                child: pageIndex == 0
+                    ? dashboardPage()
+                    : pageIndex == 1
+                    ? jobsPage()
+                    : storePage(),
+              ),
             ],
           ),
+
           bottomNavigationBar: wide
               ? null
               : NavigationBar(
                   selectedIndex: pageIndex,
+
                   onDestinationSelected: (index) {
                     setState(() {
                       pageIndex = index;
                     });
                   },
+
                   destinations: const [
                     NavigationDestination(
                       icon: Icon(Icons.dashboard_outlined),
                       label: 'Dashboard',
                     ),
+
                     NavigationDestination(
                       icon: Icon(Icons.work_outline),
                       label: 'Jobs',
                     ),
+
                     NavigationDestination(
                       icon: Icon(Icons.storefront_outlined),
                       label: 'Store',
@@ -1285,299 +2156,869 @@ class _TeacherPageState extends State<TeacherPage> {
       },
     );
   }
-}
 
-class StatCard extends StatelessWidget {
-  const StatCard({
-    super.key,
-    required this.title,
-    required this.value,
-    required this.icon,
-  });
+  Widget dashboardPage() {
+    double classMoney = 0;
 
-  final String title;
-  final String value;
-  final IconData icon;
+    for (Student student in students) {
+      classMoney += student.balance;
+    }
 
-  @override
-  Widget build(BuildContext context) {
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Row(
-          children: [
-            CircleAvatar(child: Icon(icon)),
-            const SizedBox(width: 12),
-            Expanded(
+    List<JobApplication> pending = applications.where((application) {
+      return application.status == 'pending';
+    }).toList();
+
+    return LayoutBuilder(
+      builder: (context, box) {
+        double padding = getPadding(box.maxWidth);
+
+        bool wide = box.maxWidth > 1000;
+
+        return SingleChildScrollView(
+          padding: EdgeInsets.all(padding),
+
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 1250),
+
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
+
+                children: [
+                  Wrap(
+                    spacing: 12,
+                    runSpacing: 12,
+
+                    children: [
+                      Text(
+                        'Teacher Dashboard',
+
+                        style: Theme.of(context).textTheme.headlineSmall
+                            ?.copyWith(fontWeight: FontWeight.bold),
+                      ),
+
+                      ElevatedButton.icon(
+                        onPressed: addStudent,
+
+                        icon: const Icon(Icons.person_add_alt_1),
+
+                        label: const Text('Add Student'),
+                      ),
+
+                      ElevatedButton.icon(
+                        onPressed: saving ? null : payJobs,
+
+                        icon: const Icon(Icons.payments_outlined),
+
+                        label: const Text('Pay Jobs'),
+                      ),
+                    ],
+                  ),
+
+                  const SizedBox(height: 16),
+
+                  Wrap(
+                    spacing: 12,
+                    runSpacing: 12,
+
+                    children: [
+                      dashboardStat(
+                        'Students',
+                        '${students.length}',
+                        Icons.groups_outlined,
+                      ),
+
+                      dashboardStat(
+                        'Jobs',
+                        '${jobs.length}',
+                        Icons.work_outline,
+                      ),
+
+                      dashboardStat(
+                        'Applications',
+                        '${pending.length}',
+                        Icons.assignment_outlined,
+                      ),
+
+                      dashboardStat(
+                        'Class Money',
+                        '\$${classMoney.toStringAsFixed(2)}',
+                        Icons.account_balance_wallet_outlined,
+                      ),
+                    ],
+                  ),
+
+                  const SizedBox(height: 16),
+
+                  if (wide)
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+
+                      children: [
+                        Expanded(child: leftDashboard(pending)),
+
+                        const SizedBox(width: 16),
+
+                        Expanded(child: studentList()),
+                      ],
+                    )
+                  else
+                    Column(
+                      children: [
+                        leftDashboard(pending),
+
+                        const SizedBox(height: 16),
+
+                        studentList(),
+                      ],
+                    ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget dashboardStat(String title, String value, IconData icon) {
+    return SizedBox(
+      width: 245,
+
+      child: Card(
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+
+          child: Row(
+            children: [
+              CircleAvatar(child: Icon(icon)),
+
+              const SizedBox(width: 12),
+
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+
                 children: [
                   Text(title),
+
                   Text(
                     value,
+
                     style: const TextStyle(
                       fontWeight: FontWeight.bold,
-                      fontSize: 22,
+                      fontSize: 21,
                     ),
                   ),
                 ],
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
   }
-}
 
-class ToDoCard extends StatelessWidget {
-  const ToDoCard({super.key, required this.applications});
+  Widget leftDashboard(List<JobApplication> pending) {
+    return Column(
+      children: [
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(16),
 
-  final List<Map<String, String>> applications;
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
 
-  @override
-  Widget build(BuildContext context) {
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text(
-              'To Do',
-              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 20),
-            ),
-            const SizedBox(height: 12),
-            if (applications.isEmpty)
-              const Padding(
-                padding: EdgeInsets.all(20),
-                child: Center(child: Text('No pending tasks')),
-              )
-            else
-              ListView.separated(
-                shrinkWrap: true,
-                physics: const NeverScrollableScrollPhysics(),
-                itemCount: applications.length,
-                separatorBuilder: (context, index) {
-                  return const Divider();
-                },
-                itemBuilder: (context, index) {
-                  Map<String, String> app = applications[index];
+              children: [
+                const Text(
+                  'To Do',
 
-                  return ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    leading: const Icon(Icons.assignment_outlined),
-                    title: Text('${app['student']} applied for a job'),
-                    subtitle: Text(app['job'] ?? ''),
-                  );
-                },
-              ),
-          ],
-        ),
-      ),
-    );
-  }
-}
+                  style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
+                ),
 
-class TransactionCard extends StatelessWidget {
-  const TransactionCard({super.key, required this.transactions});
+                const SizedBox(height: 12),
 
-  final List<MoneyAction> transactions;
+                if (pending.isEmpty)
+                  const Padding(
+                    padding: EdgeInsets.all(24),
 
-  @override
-  Widget build(BuildContext context) {
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text(
-              'Recent Transactions',
-              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 20),
-            ),
-            const SizedBox(height: 12),
-            if (transactions.isEmpty)
-              const Padding(
-                padding: EdgeInsets.all(20),
-                child: Center(child: Text('No transactions yet')),
-              )
-            else
-              ListView.separated(
-                shrinkWrap: true,
-                physics: const NeverScrollableScrollPhysics(),
-                itemCount: transactions.length > 6 ? 6 : transactions.length,
-                separatorBuilder: (context, index) {
-                  return const Divider();
-                },
-                itemBuilder: (context, index) {
-                  MoneyAction action = transactions[index];
-                  bool positive = action.amount >= 0;
+                    child: Center(child: Text('Nothing needs your attention.')),
+                  )
+                else
+                  ...pending.map((application) {
+                    return ListTile(
+                      leading: const Icon(Icons.assignment_outlined),
 
-                  return ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    leading: CircleAvatar(
-                      backgroundColor: positive
-                          ? Colors.green.withOpacity(.2)
-                          : Colors.red.withOpacity(.2),
-                      child: Icon(
-                        positive ? Icons.add : Icons.remove,
-                        color: positive ? Colors.green : Colors.red,
+                      title: Text(
+                        '${application.studentName} applied for a job',
                       ),
-                    ),
-                    title: Text(action.title),
-                    subtitle: Text(action.studentName),
-                    trailing: Text(
-                      '${positive ? '+' : '-'}\$${action.amount.abs().toStringAsFixed(0)}',
-                      style: TextStyle(
-                        color: positive ? Colors.green : Colors.red,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                  );
-                },
-              ),
-          ],
+
+                      subtitle: Text(application.jobTitle),
+                    );
+                  }),
+              ],
+            ),
+          ),
         ),
-      ),
+
+        const SizedBox(height: 16),
+
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+
+              children: [
+                const Text(
+                  'Recent Transactions',
+
+                  style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
+                ),
+
+                const SizedBox(height: 12),
+
+                if (transactions.isEmpty)
+                  const Padding(
+                    padding: EdgeInsets.all(24),
+
+                    child: Center(child: Text('No transactions yet.')),
+                  )
+                else
+                  ...transactions.take(8).map((transaction) {
+                    bool positive = transaction.amount >= 0;
+
+                    return ListTile(
+                      title: Text(transaction.title),
+
+                      subtitle: Text(transaction.studentName),
+
+                      trailing: Text(
+                        '${positive ? '+' : '-'}\$${transaction.amount.abs().toStringAsFixed(2)}',
+
+                        style: TextStyle(
+                          color: positive ? Colors.green : Colors.red,
+
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    );
+                  }),
+              ],
+            ),
+          ),
+        ),
+      ],
     );
   }
-}
 
-class StudentListCard extends StatelessWidget {
-  const StudentListCard({
-    super.key,
-    required this.students,
-    required this.onTap,
-  });
-
-  final List<Student> students;
-  final Function(Student) onTap;
-
-  @override
-  Widget build(BuildContext context) {
+  Widget studentList() {
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(16),
+
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
+
           children: [
             const Text(
               'Class Overview',
-              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 20),
+
+              style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
             ),
+
             const SizedBox(height: 12),
-            ListView.separated(
-              shrinkWrap: true,
-              physics: const NeverScrollableScrollPhysics(),
-              itemCount: students.length,
-              separatorBuilder: (context, index) {
-                return const Divider();
-              },
-              itemBuilder: (context, index) {
-                Student student = students[index];
+
+            if (students.isEmpty)
+              const Padding(
+                padding: EdgeInsets.all(30),
+
+                child: Center(
+                  child: Text(
+                    'No students yet. Use Add Student to begin.',
+                    textAlign: TextAlign.center,
+                  ),
+                ),
+              )
+            else
+              ...students.asMap().entries.map((entry) {
+                Student student = entry.value;
 
                 return ListTile(
-                  onTap: () => onTap(student),
-                  leading: Text('${index + 1}.'),
+                  onTap: () {
+                    showStudentMenu(student);
+                  },
+
+                  leading: CircleAvatar(child: Text('${entry.key + 1}')),
+
                   title: Text(student.name),
+
                   subtitle: Text(student.jobTitle),
+
                   trailing: Text(
-                    '\$${student.balance.toStringAsFixed(0)}',
+                    '\$${student.balance.toStringAsFixed(2)}',
+
                     style: const TextStyle(fontWeight: FontWeight.bold),
                   ),
                 );
-              },
-            ),
+              }),
           ],
         ),
       ),
     );
   }
-}
 
-class JobCard extends StatelessWidget {
-  const JobCard({super.key, required this.job});
+  Widget jobsPage() {
+    List<JobApplication> pending = applications.where((application) {
+      return application.status == 'pending';
+    }).toList();
 
-  final ClassJob job;
+    return LayoutBuilder(
+      builder: (context, box) {
+        double padding = getPadding(box.maxWidth);
 
-  @override
-  Widget build(BuildContext context) {
-    int openSpots = job.spots - job.workers;
+        return SingleChildScrollView(
+          padding: EdgeInsets.all(padding),
 
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                const CircleAvatar(child: Icon(Icons.work_outline)),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Text(
-                    job.title,
-                    style: const TextStyle(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+
+            children: [
+              Wrap(
+                spacing: 12,
+
+                children: [
+                  Text(
+                    'Job Board',
+
+                    style: Theme.of(context).textTheme.headlineSmall?.copyWith(
                       fontWeight: FontWeight.bold,
-                      fontSize: 18,
                     ),
                   ),
+
+                  ElevatedButton.icon(
+                    onPressed: addJob,
+                    icon: const Icon(Icons.add),
+                    label: const Text('Add Job'),
+                  ),
+                ],
+              ),
+
+              const SizedBox(height: 16),
+
+              if (jobs.isEmpty)
+                const Card(
+                  child: Padding(
+                    padding: EdgeInsets.all(30),
+
+                    child: Text('No jobs yet. Add your first classroom job.'),
+                  ),
+                )
+              else
+                Wrap(
+                  spacing: 12,
+                  runSpacing: 12,
+
+                  children: jobs.map((job) {
+                    return SizedBox(
+                      width: 330,
+
+                      child: Card(
+                        child: Padding(
+                          padding: const EdgeInsets.all(16),
+
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+
+                            children: [
+                              Text(
+                                job.title,
+
+                                style: const TextStyle(
+                                  fontSize: 18,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+
+                              const SizedBox(height: 10),
+
+                              Text('${job.spots - job.workers} open positions'),
+
+                              Text('Employees: ${job.workers}/${job.spots}'),
+
+                              Text(
+                                'Weekly pay: \$${job.pay.toStringAsFixed(2)}',
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    );
+                  }).toList(),
                 ),
-              ],
-            ),
-            const SizedBox(height: 14),
-            Text('$openSpots open positions'),
-            Text('Employees: ${job.workers} / ${job.spots}'),
-            Text('Weekly pay: \$${job.pay.toStringAsFixed(0)}'),
-          ],
-        ),
-      ),
+
+              const SizedBox(height: 28),
+
+              const Text(
+                'Student Job Applications',
+
+                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 20),
+              ),
+
+              const SizedBox(height: 12),
+
+              if (pending.isEmpty)
+                const Text('No pending applications.')
+              else
+                ...pending.map((application) {
+                  return Card(
+                    child: ListTile(
+                      title: Text(application.studentName),
+
+                      subtitle: Text('Applied for ${application.jobTitle}'),
+
+                      trailing: Wrap(
+                        spacing: 8,
+
+                        children: [
+                          ElevatedButton(
+                            onPressed: () {
+                              approveApplication(application);
+                            },
+
+                            child: const Text('Approve'),
+                          ),
+
+                          OutlinedButton(
+                            onPressed: () {
+                              denyApplication(application);
+                            },
+
+                            child: const Text('Deny'),
+                          ),
+                        ],
+                      ),
+                    ),
+                  );
+                }),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  Widget storePage() {
+    return LayoutBuilder(
+      builder: (context, box) {
+        double padding = getPadding(box.maxWidth);
+
+        return SingleChildScrollView(
+          padding: EdgeInsets.all(padding),
+
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+
+            children: [
+              Wrap(
+                spacing: 12,
+
+                children: [
+                  Text(
+                    'Classroom Store',
+
+                    style: Theme.of(context).textTheme.headlineSmall?.copyWith(
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+
+                  ElevatedButton.icon(
+                    onPressed: addStoreItem,
+
+                    icon: const Icon(Icons.add),
+
+                    label: const Text('Add Item'),
+                  ),
+                ],
+              ),
+
+              const SizedBox(height: 16),
+
+              if (storeItems.isEmpty)
+                const Card(
+                  child: Padding(
+                    padding: EdgeInsets.all(30),
+
+                    child: Text(
+                      'The store is empty. Add your first classroom reward.',
+                    ),
+                  ),
+                )
+              else
+                Wrap(
+                  spacing: 12,
+                  runSpacing: 12,
+
+                  children: storeItems.map((item) {
+                    return SizedBox(
+                      width: 330,
+
+                      child: Card(
+                        child: Padding(
+                          padding: const EdgeInsets.all(16),
+
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+
+                            children: [
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: Text(
+                                      item.name,
+
+                                      style: const TextStyle(
+                                        fontSize: 18,
+
+                                        fontWeight: FontWeight.bold,
+                                      ),
+                                    ),
+                                  ),
+
+                                  Switch(
+                                    value: item.inStock,
+
+                                    onChanged: (value) {
+                                      changeStoreStatus(item, value);
+                                    },
+                                  ),
+                                ],
+                              ),
+
+                              Text('Price: \$${item.price.toStringAsFixed(2)}'),
+
+                              Text(item.inStock ? 'In stock' : 'Out of stock'),
+                            ],
+                          ),
+                        ),
+                      ),
+                    );
+                  }).toList(),
+                ),
+            ],
+          ),
+        );
+      },
     );
   }
 }
 
-class StoreItemCard extends StatelessWidget {
-  const StoreItemCard({super.key, required this.item, required this.onSwitch});
+// ------------------------------------------------------------
+// Student database loader
+// ------------------------------------------------------------
 
-  final StoreItem item;
-  final VoidCallback onSwitch;
+class StudentHomePage extends StatefulWidget {
+  const StudentHomePage({
+    super.key,
+    required this.compactMode,
+    required this.onLogout,
+  });
+
+  final bool compactMode;
+
+  final VoidCallback onLogout;
+
+  @override
+  State<StudentHomePage> createState() {
+    return _StudentHomePageState();
+  }
+}
+
+class _StudentHomePageState extends State<StudentHomePage> {
+  SupabaseClient supabase = Supabase.instance.client;
+
+  bool loading = true;
+
+  String? error;
+
+  Student? student;
+
+  String className = '';
+
+  List<ClassJob> jobs = [];
+
+  List<StoreItem> storeItems = [];
+
+  List<MoneyAction> transactions = [];
+
+  List<JobApplication> applications = [];
+
+  @override
+  void initState() {
+    super.initState();
+
+    loadData();
+  }
+
+  Future<void> loadData() async {
+    User? user = supabase.auth.currentUser;
+
+    if (user == null) {
+      widget.onLogout();
+
+      return;
+    }
+
+    setState(() {
+      loading = true;
+      error = null;
+    });
+
+    try {
+      List<dynamic> studentRows = await supabase
+          .from('students')
+          .select()
+          .eq('user_id', user.id)
+          .limit(1);
+
+      // If teacher already added the student's email,
+      // the secure database function can link this login.
+      if (studentRows.isEmpty) {
+        await supabase.rpc('claim_student_account');
+
+        studentRows = await supabase
+            .from('students')
+            .select()
+            .eq('user_id', user.id)
+            .limit(1);
+      }
+
+      if (studentRows.isEmpty) {
+        throw Exception(
+          'Your login is valid but is not linked to a student in a class.',
+        );
+      }
+
+      Student loadedStudent = Student.fromMap(
+        Map<String, dynamic>.from(studentRows.first as Map),
+      );
+
+      List<dynamic> classRows = await supabase
+          .from('classes')
+          .select('name')
+          .eq('id', loadedStudent.classId)
+          .limit(1);
+
+      List<dynamic> jobRows = await supabase
+          .from('jobs')
+          .select()
+          .eq('class_id', loadedStudent.classId)
+          .eq('active', true)
+          .order('title');
+
+      List<ClassJob> loadedJobs = jobRows.map((row) {
+        return ClassJob.fromMap(Map<String, dynamic>.from(row as Map));
+      }).toList();
+
+      for (ClassJob job in loadedJobs) {
+        if (job.id == loadedStudent.jobId) {
+          loadedStudent.jobTitle = job.title;
+        }
+      }
+
+      List<dynamic> storeRows = await supabase
+          .from('store_items')
+          .select()
+          .eq('class_id', loadedStudent.classId)
+          .order('name');
+
+      List<dynamic> transactionRows = await supabase
+          .from('transactions')
+          .select()
+          .eq('student_id', loadedStudent.id)
+          .order('created_at', ascending: false);
+
+      List<dynamic> applicationRows = await supabase
+          .from('job_applications')
+          .select()
+          .eq('student_id', loadedStudent.id)
+          .order('created_at', ascending: false);
+
+      List<MoneyAction> loadedTransactions = [];
+
+      for (dynamic row in transactionRows) {
+        Map<String, dynamic> map = Map<String, dynamic>.from(row as Map);
+
+        loadedTransactions.add(
+          MoneyAction(
+            id: map['id'].toString(),
+
+            classId: loadedStudent.classId,
+
+            studentId: loadedStudent.id,
+
+            studentName: loadedStudent.name,
+
+            title: map['title']?.toString() ?? 'Transaction',
+
+            amount: numberToDouble(map['amount']),
+          ),
+        );
+      }
+
+      List<JobApplication> loadedApplications = [];
+
+      for (dynamic row in applicationRows) {
+        Map<String, dynamic> map = Map<String, dynamic>.from(row as Map);
+
+        String jobId = map['job_id'].toString();
+
+        String jobTitle = 'Job';
+
+        for (ClassJob job in loadedJobs) {
+          if (job.id == jobId) {
+            jobTitle = job.title;
+          }
+        }
+
+        loadedApplications.add(
+          JobApplication(
+            id: map['id'].toString(),
+
+            classId: loadedStudent.classId,
+
+            studentId: loadedStudent.id,
+
+            studentName: loadedStudent.name,
+
+            jobId: jobId,
+
+            jobTitle: jobTitle,
+
+            status: map['status']?.toString() ?? 'pending',
+          ),
+        );
+      }
+
+      if (!mounted) {
+        return;
+      }
+
+      setState(() {
+        student = loadedStudent;
+
+        className = classRows.isEmpty
+            ? 'My Class'
+            : (classRows.first as Map)['name'].toString();
+
+        jobs = loadedJobs;
+
+        storeItems = storeRows.map((row) {
+          return StoreItem.fromMap(Map<String, dynamic>.from(row as Map));
+        }).toList();
+
+        transactions = loadedTransactions;
+
+        applications = loadedApplications;
+
+        loading = false;
+      });
+    } catch (e) {
+      if (!mounted) {
+        return;
+      }
+
+      setState(() {
+        error = e.toString();
+        loading = false;
+      });
+    }
+  }
+
+  Future<void> applyForJob(dynamic job) async {
+    Student? current = student;
+
+    if (current == null) {
+      return;
+    }
+
+    try {
+      await supabase.from('job_applications').insert({
+        'class_id': current.classId,
+
+        'student_id': current.id,
+
+        'job_id': job.id,
+
+        'status': 'pending',
+      });
+
+      await loadData();
+    } catch (e) {
+      if (!mounted) {
+        return;
+      }
+
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('Could not apply: $e')));
+    }
+  }
+
+  Future<void> buyItem(dynamic item) async {
+    try {
+      await supabase.rpc('purchase_store_item', params: {'p_item_id': item.id});
+
+      await loadData();
+    } catch (e) {
+      if (!mounted) {
+        return;
+      }
+
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('Purchase failed: $e')));
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                const CircleAvatar(child: Icon(Icons.shopping_bag_outlined)),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Text(
-                    item.name,
-                    style: const TextStyle(
-                      fontWeight: FontWeight.bold,
-                      fontSize: 18,
-                    ),
-                  ),
-                ),
-                Switch(
-                  value: item.inStock,
-                  onChanged: (value) {
-                    onSwitch();
-                  },
-                ),
-              ],
-            ),
-            const SizedBox(height: 12),
-            Text('Price: \$${item.price.toStringAsFixed(0)}'),
-            Text(item.inStock ? 'In stock' : 'Out of stock'),
-          ],
-        ),
-      ),
+    if (loading) {
+      return const Scaffold(body: Center(child: CircularProgressIndicator()));
+    }
+
+    if (error != null || student == null) {
+      return ErrorPage(
+        title: 'Student account not ready',
+
+        message: error ?? 'Student not found.',
+
+        onLogout: widget.onLogout,
+      );
+    }
+
+    return StudentView(
+      student: student!,
+
+      className: className,
+
+      jobs: jobs,
+
+      storeItems: storeItems,
+
+      transactions: transactions,
+
+      applications: applications,
+
+      compactMode: widget.compactMode,
+
+      onApplyForJob: applyForJob,
+
+      onBuyItem: buyItem,
+
+      onRefresh: loadData,
+
+      onLogout: widget.onLogout,
     );
   }
 }
